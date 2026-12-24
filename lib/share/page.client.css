@@ -21,11 +21,6 @@ h1:focus { outline: none; }
 .symbols { display: none; }
 .icon { flex: none; width: 2.75rem; height: 2.75rem; fill: currentColor; }
 
-.water { --sign: #0b4a86; --ink: #fff; }
-.gas { --sign: #ffd21f; --ink: #000; }
-.electrical { --sign: #a3121f; --ink: #fff; }
-.hvac, .alarm, .other { --sign: #000; --ink: #fff; }
-
 /* First screen: the emergency view. */
 .name { padding-top: .75rem; font-size: 1.125rem; }
 .home h1 { font-size: 1.625rem; line-height: 1.15; font-weight: 800; padding-bottom: .625rem; }
@@ -94,13 +89,7 @@ span.where, span.warn { display: block; }
 .photo .wait { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; padding: 1rem; text-align: center; font-size: 1.125rem; color: #333; }
 .photo.shown .wait { display: none; }
 .wait button { font: inherit; font-weight: 700; min-height: 3rem; padding: .5rem 1rem; border: 2px solid #000; border-radius: .75rem; background: #fff; color: #000; }
-.ring-edge { fill: none; stroke: #000; }
-.ring { fill: none; stroke: #ffe100; }
 .plan svg { max-height: none; }
-.pole { stroke: #000; }
-.dot { fill: #fff; stroke: #000; }
-.flag { fill: var(--sign); stroke: #000; }
-.flag-icon { fill: var(--ink); color: var(--ink); }
 
 .route h2 { font-size: 1.375rem; line-height: 1.2; font-weight: 800; padding: .25rem 0 .5rem; }
 .notes { font-size: 1.375rem; line-height: 1.3; }

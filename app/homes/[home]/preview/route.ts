@@ -12,9 +12,9 @@ import { buildShareView } from '@/lib/share/view'
 export async function GET(request: Request, { params }: { params: Promise<{ home: string }> }): Promise<Response> {
   const env = getEnv()
   const session = await getVerifiedSession(env, request.headers)
-  if (!session) redirect('/sign-in')
   const { home } = await params
   if (!isId(home)) return new Response('Not found', { status: 404 })
+  if (!session) redirect(`/sign-in?next=/homes/${home}`)
   try {
     const property = await getHome(env.DB, { managerId: session.userId, homeId: home })
     const includeAlarm = new URL(request.url).searchParams.get('alarm') === '1'

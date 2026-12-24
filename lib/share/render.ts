@@ -5,8 +5,9 @@ import type { Photo, Point } from '../model'
 import { GAS_BUTTON_LINE, SAFETY } from '../safety'
 import { sha256Hex } from '../security/token'
 import { html, telHref, trusted, type Html } from './html'
+import MARKS from './marks.client.css?raw'
 import SCRIPT from './page.client.js?raw'
-import STYLE from './page.client.css?raw'
+import PAGE from './page.client.css?raw'
 import { allPlaces, saveOrder, type SharePlace, type ShareStep, type ShareView } from './view'
 
 /**
@@ -29,6 +30,8 @@ export interface SharePageOptions {
   editor?: string
 }
 
+const STYLE = PAGE + MARKS
+
 export interface SharePage {
   body: string
   headers: Record<string, string>
@@ -37,8 +40,8 @@ export interface SharePage {
 export async function renderSharePage(view: ShareView, options: SharePageOptions): Promise<SharePage> {
   const { tasks, needed } = saveOrder(view)
   const content = html`${options.mode === 'preview' && preview(options.editor ?? '/homes')}
-${allPlaces(view).map((place) => route(place, view, options.photos))}
-${home(view)}`
+<main>${allPlaces(view).map((place) => route(place, view, options.photos))}
+${home(view)}</main>`
   // Changes whenever anything on the page does, so a phone can tell its saved copy is out of date.
   const version = (await sha256Hex(SCRIPT + STYLE + content.source)).slice(0, 16)
   const body = await document(
@@ -140,20 +143,19 @@ function callButton(view: ShareView): Html | null {
 }
 
 function preview(editor: string): Html {
-  return html`<div class="preview">Preview. Only you can see this. <a href="${editor}">Back to editing</a></div>`
+  return html`<header class="preview">Preview. Only you can see this. <a href="${editor}">Back to editing</a></header>`
 }
 
 /** The first screen is the emergency view: the shutoffs, before anything else. */
 function home(view: ShareView): Html {
-  return html`<main class="home" id="home">
+  return html`<div class="home" id="home">
 <p class="name">${view.name}</p>
 <h1>Emergency shutoffs</h1>
 <ul>${view.shutoffs.map(({ kind, state, places }) => {
     if (state === 'mapped') return places.map((place) => html`<li>${sign(place)}</li>`)
     return html`<li>${unmapped(kind, state, view)}</li>`
   })}</ul>
-<p class="status" id="status" role="status"></p>
-<noscript><p class="status">Keep this page open. It can’t be saved on this phone.</p></noscript>
+<p class="status" id="status" role="status"><noscript>Keep this page open. It can’t be saved on this phone.</noscript></p>
 ${view.others.length > 0 && html`<h2>Other places</h2>
 <ul>${view.others.map((place) => html`<li><a class="row" href="#${place.key}"><b>${place.label}</b>${place.where}</a></li>`)}</ul>`}
 ${callButton(view)}
@@ -161,7 +163,7 @@ ${callButton(view)}
 <p>Can’t find something here? Ask the person who sent you this link.</p>
 <button type="button" id="forget" hidden>Remove from this phone</button>
 </div>
-</main>`
+</div>`
 }
 
 function sign(place: SharePlace): Html {

@@ -1,0 +1,12 @@
+/* What both sides draw: the utility colours, the ring on a photo and the flag on
+   a floor plan. Used by the share page and by the editor (app/globals.css). */
+.water { --sign: #0b4a86; --ink: #fff; }
+.gas { --sign: #ffd21f; --ink: #000; }
+.electrical { --sign: #a3121f; --ink: #fff; }
+.hvac, .alarm, .other { --sign: #000; --ink: #fff; }
+.ring-edge { fill: none; stroke: #000; }
+.ring { fill: none; stroke: #ffe100; }
+.pole { stroke: #000; }
+.dot { fill: #fff; stroke: #000; }
+.flag { fill: var(--sign); stroke: #000; }
+.flag-icon { fill: var(--ink); }
