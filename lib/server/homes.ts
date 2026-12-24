@@ -1,0 +1,236 @@
+import 'server-only'
+import type { Kind } from '../kinds'
+import { COUNT_LIMITS } from '../limits'
+import type { Place, Property, Step } from '../model'
+import { HttpError } from './http'
+import type { HomeChanges, NewHome, PlaceInput } from './input'
+
+/**
+ * Everything a manager can read or change about their homes. Every query names
+ * the manager (OWN), so one manager can never reach another's home: it simply
+ * isn't there, and they get the same "not found" as for a made-up address.
+ */
+export interface Owner {
+  managerId: string
+  homeId: string
+}
+
+const OWN = '(SELECT id FROM properties WHERE id = ?1 AND manager_id = ?2)'
+
+interface PropertyRow {
+  id: string
+  name: string
+  contact_name: string
+  contact_phone: string
+  front_text: string
+  front_photo_id: string | null
+}
+
+interface PlaceRow {
+  id: string
+  kind: Kind
+  label: string
+  absent: number
+  where_text: string
+  notes: string
+  steps: string
+  floor_id: string | null
+  x: number | null
+  y: number | null
+  rev: number
+}
+
+/** Reads a whole home in one round trip. `home` is a subquery for its id. */
+export async function readProperty(db: D1Database, home: string, values: (string | number)[]): Promise<Property | null> {
+  const sql = [
+    'SELECT id, name, contact_name, contact_phone, front_text, front_photo_id FROM properties WHERE id = ' + home,
+    'SELECT id, width, height, taken_at FROM photos WHERE property_id = ' + home + ' ORDER BY taken_at IS NULL, taken_at, created_at, id',
+    'SELECT id, name, photo_id FROM floors WHERE property_id = ' + home + ' ORDER BY created_at, id',
+    'SELECT id, kind, label, absent, where_text, notes, steps, floor_id, x, y, rev FROM places WHERE property_id = ' + home + ' ORDER BY created_at, id',
+  ]
+  const [properties, photos, floors, places] = await db.batch<Record<string, unknown>>(
+    sql.map((statement) => db.prepare(statement).bind(...values))
+  )
+  const property = properties?.results[0] as PropertyRow | undefined
+  if (!property) return null
+  return {
+    id: property.id,
+    name: property.name,
+    contactName: property.contact_name,
+    contactPhone: property.contact_phone,
+    frontText: property.front_text,
+    frontPhotoId: property.front_photo_id,
+    photos: (photos!.results as { id: string; width: number; height: number; taken_at: number | null }[]).map(
+      ({ id, width, height, taken_at }) => ({ id, width, height, takenAt: taken_at })
+    ),
+    floors: (floors!.results as { id: string; name: string; photo_id: string }[]).map(({ id, name, photo_id }) => ({
+      id,
+      name,
+      photoId: photo_id,
+    })),
+    places: (places!.results as unknown as PlaceRow[]).map(toPlace),
+  }
+}
+
+function toPlace(row: PlaceRow): Place {
+  return {
+    id: row.id,
+    kind: row.kind,
+    label: row.label,
+    absent: row.absent === 1,
+    where: row.where_text,
+    notes: row.notes,
+    steps: JSON.parse(row.steps) as Step[],
+    pin: row.floor_id !== null && row.x !== null && row.y !== null ? { floorId: row.floor_id, x: row.x, y: row.y } : null,
+    rev: row.rev,
+  }
+}
+
+export async function getHome(db: D1Database, { homeId, managerId }: Owner): Promise<Property> {
+  const property = await readProperty(db, OWN, [homeId, managerId])
+  if (!property) throw new HttpError('not_found')
+  return property
+}
+
+export interface HomeSummary {
+  id: string
+  name: string
+  activeLinks: number
+}
+
+export async function listHomes(db: D1Database, managerId: string): Promise<HomeSummary[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, name, (SELECT count(*) FROM links WHERE property_id = properties.id AND revoked_at IS NULL AND expires_at > ?2) AS active
+       FROM properties WHERE manager_id = ?1 ORDER BY name COLLATE NOCASE, created_at`
+    )
+    .bind(managerId, Date.now())
+    .all<{ id: string; name: string; active: number }>()
+  return results.map(({ id, name, active }) => ({ id, name, activeLinks: active }))
+}
+
+export async function createHome(db: D1Database, managerId: string, input: NewHome): Promise<string> {
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  const [created] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO properties (id, manager_id, name, contact_name, contact_phone, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6 WHERE (SELECT count(*) FROM properties WHERE manager_id = ?2) < ?7`
+      )
+      .bind(id, managerId, input.name, input.contactName, input.contactPhone, now, COUNT_LIMITS.propertiesPerManager),
+    ...input.places.map(({ kind, label }, i) =>
+      db
+        .prepare(
+          `INSERT INTO places (property_id, id, kind, label, created_at, updated_at)
+           SELECT id, ?2, ?3, ?4, ?5, ?5 FROM properties WHERE id = ?1`
+        )
+        // One millisecond apart keeps them in this order.
+        .bind(id, crypto.randomUUID(), kind, label, now + i)
+    ),
+  ])
+  if (created?.meta.changes === 0) throw new HttpError('too_many')
+  return id
+}
+
+/** Changes only the fields that were sent. */
+export async function updateHome(db: D1Database, { homeId, managerId }: Owner, changes: HomeChanges): Promise<void> {
+  const { meta } = await db
+    .prepare(
+      `UPDATE properties SET
+         name = coalesce(?3, name), contact_name = coalesce(?4, contact_name), contact_phone = coalesce(?5, contact_phone),
+         front_text = coalesce(?6, front_text), front_photo_id = CASE WHEN ?7 THEN ?8 ELSE front_photo_id END, updated_at = ?9
+       WHERE id = ?1 AND manager_id = ?2`
+    )
+    .bind(
+      homeId, managerId,
+      changes.name ?? null, changes.contactName ?? null, changes.contactPhone ?? null, changes.frontText ?? null,
+      changes.frontPhotoId === undefined ? 0 : 1, changes.frontPhotoId ?? null, Date.now()
+    )
+    .run()
+  if (meta.changes === 0) throw new HttpError('not_found')
+}
+
+/**
+ * Saves a whole place in one write, if it is still the version the editor
+ * started from. Sending the same save twice (a retry after a lost answer) is
+ * harmless: the second finds its own work already there.
+ */
+export async function savePlace(db: D1Database, { homeId, managerId }: Owner, placeId: string, input: PlaceInput): Promise<Place> {
+  const steps = JSON.stringify(input.steps)
+  const now = Date.now()
+  const values = [
+    homeId, managerId, placeId,
+    input.kind, input.label, input.absent ? 1 : 0, input.where, input.notes, steps,
+    input.pin?.floorId ?? null, input.pin?.x ?? null, input.pin?.y ?? null, input.rev, now,
+  ]
+  const saved = await db
+    .prepare(
+      `INSERT INTO places (property_id, id, kind, label, absent, where_text, notes, steps, floor_id, x, y, rev, created_at, updated_at)
+       SELECT properties.id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?14, ?14 FROM properties
+       WHERE properties.id = ?1 AND manager_id = ?2
+         AND (EXISTS (SELECT 1 FROM places WHERE property_id = ?1 AND id = ?3)
+           OR (?13 = 0 AND (SELECT count(*) FROM places WHERE property_id = ?1) < ?15))
+       ON CONFLICT (property_id, id) DO UPDATE SET
+         kind = excluded.kind, label = excluded.label, absent = excluded.absent, where_text = excluded.where_text,
+         notes = excluded.notes, steps = excluded.steps, floor_id = excluded.floor_id, x = excluded.x, y = excluded.y,
+         rev = places.rev + 1, updated_at = excluded.updated_at
+       WHERE places.rev = ?13
+       RETURNING id, kind, label, absent, where_text, notes, steps, floor_id, x, y, rev`
+    )
+    .bind(...values, COUNT_LIMITS.placesPerProperty)
+    .first<PlaceRow>()
+  if (saved) return toPlace(saved)
+
+  const home = await getHome(db, { homeId, managerId })
+  const current = home.places.find((place) => place.id === placeId)
+  if (!current) throw new HttpError(input.rev === 0 ? 'too_many' : 'not_found')
+  if (current.rev === input.rev + 1 && isSame(current, input)) return current
+  throw new HttpError('changed_elsewhere')
+}
+
+function isSame(place: Place, input: PlaceInput): boolean {
+  const content = ({ kind, label, absent, where, notes, steps, pin }: Omit<PlaceInput, 'rev'>) =>
+    JSON.stringify([
+      kind, label, absent, where, notes,
+      steps.map((step) => [step.id, step.text, step.photoId, step.mark?.x, step.mark?.y]),
+      pin && [pin.floorId, pin.x, pin.y],
+    ])
+  return content(place) === content(input)
+}
+
+export async function deletePlace(db: D1Database, { homeId, managerId }: Owner, placeId: string): Promise<void> {
+  await db.prepare('DELETE FROM places WHERE id = ?3 AND property_id = ' + OWN).bind(homeId, managerId, placeId).run()
+}
+
+export async function saveFloor(
+  db: D1Database,
+  { homeId, managerId }: Owner,
+  floorId: string,
+  input: { name: string; photoId: string }
+): Promise<void> {
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO floors (property_id, id, name, photo_id, created_at)
+       SELECT properties.id, ?3, ?4, ?5, ?6 FROM properties
+       WHERE properties.id = ?1 AND manager_id = ?2
+         AND (EXISTS (SELECT 1 FROM floors WHERE property_id = ?1 AND id = ?3)
+           OR (SELECT count(*) FROM floors WHERE property_id = ?1) < ?7)
+       ON CONFLICT (property_id, id) DO UPDATE SET name = excluded.name, photo_id = excluded.photo_id`
+    )
+    .bind(homeId, managerId, floorId, input.name, input.photoId, Date.now(), COUNT_LIMITS.floorsPerProperty)
+    .run()
+  if (meta.changes > 0) return
+  await getHome(db, { homeId, managerId }) // "not found" if it isn't theirs
+  throw new HttpError('too_many')
+}
+
+/** Removes a floor plan and the pins on it. The places stay. */
+export async function deleteFloor(db: D1Database, { homeId, managerId }: Owner, floorId: string): Promise<void> {
+  await db.batch([
+    db
+      .prepare('UPDATE places SET floor_id = NULL, x = NULL, y = NULL, rev = rev + 1 WHERE floor_id = ?3 AND property_id = ' + OWN)
+      .bind(homeId, managerId, floorId),
+    db.prepare('DELETE FROM floors WHERE id = ?3 AND property_id = ' + OWN).bind(homeId, managerId, floorId),
+  ])
+}
