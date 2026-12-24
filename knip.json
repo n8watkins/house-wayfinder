@@ -1,0 +1,6 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["open-next.config.ts", "scripts/*.mjs", "public/s/sw.js"],
+  "project": ["**/*.{ts,tsx,mjs,js}"],
+  "ignore": ["cloudflare-env.d.ts"]
+}

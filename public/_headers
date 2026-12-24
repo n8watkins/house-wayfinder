@@ -1,0 +1,19 @@
+# Headers for static files, which Cloudflare serves without running the Worker.
+# Pages and API responses get theirs in worker/index.ts.
+/*
+  X-Content-Type-Options: nosniff
+  Cross-Origin-Resource-Policy: same-origin
+
+# Next names these by content, so a new version is a new file.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Phones check for a new service worker on every visit.
+/s/sw.js
+  Cache-Control: no-cache
+  Content-Security-Policy: default-src 'none'; connect-src 'self'
+
+# The example home's photos.
+/s/demo/p/*
+  Cache-Control: public, max-age=86400
+  X-Robots-Tag: noindex

@@ -1,0 +1,12 @@
+# Copy to .dev.vars for `npm run preview` (the real Worker, on port 3140).
+# .dev.vars is ignored by git: this repository is public.
+APP_ENV=development
+PUBLIC_URL=http://localhost:3140
+# Sign-in codes stay in the local D1 outbox: `npm run code` prints the latest.
+EMAIL_TRANSPORT=outbox
+# Who may sign in, separated by commas.
+MANAGER_EMAILS=manager@example.com
+# Two different long random strings:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+BETTER_AUTH_SECRET=
+LINK_SECRET=
