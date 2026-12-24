@@ -6,10 +6,6 @@ export type Kind = (typeof KINDS)[number]
 export const SHUTOFFS = ['water', 'gas', 'electrical'] as const
 export type Shutoff = (typeof SHUTOFFS)[number]
 
-export function isKind(value: unknown): value is Kind {
-  return typeof value === 'string' && (KINDS as readonly string[]).includes(value)
-}
-
 export function isShutoff(kind: Kind): kind is Shutoff {
   return (SHUTOFFS as readonly string[]).includes(kind)
 }

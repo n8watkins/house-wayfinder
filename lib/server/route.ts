@@ -36,7 +36,7 @@ export function open<P = unknown>(name: string, handler: (context: RouteContext,
  * Wraps every route that acts for a manager: no session, no access; then the
  * limit on writes. What each manager may reach is decided in the data layer,
  * where every query names the manager (lib/server/homes.ts).
- * tests/unit/routes.test.ts fails if an API route uses neither wrapper.
+ * tests/unit/server.test.ts fails if an API route uses neither wrapper.
  */
 export function authed<P = unknown>(name: string, handler: (context: AuthedContext, params: P) => Promise<Response>): RouteHandler<P> {
   return open<P>(name, async ({ env, request }, params) => {

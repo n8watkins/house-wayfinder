@@ -54,8 +54,8 @@ export const MAX_ALARM_LINK_DAYS = 30
  * never comes back online can't hear that a link was turned off, so this is
  * the longest a turned-off link can live on.
  */
-export const OFFLINE_MS = 30 * DAY
-export const OFFLINE_ALARM_MS = 7 * DAY
+const OFFLINE_MS = 30 * DAY
+const OFFLINE_ALARM_MS = 7 * DAY
 
 export const linkExpiry = (days: LinkDays, now: number) => now + days * DAY
 

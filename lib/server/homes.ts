@@ -15,7 +15,9 @@ export interface Owner {
   homeId: string
 }
 
+/** The only two ways to a home: as its manager, or through a link that works right now. */
 const OWN = '(SELECT id FROM properties WHERE id = ?1 AND manager_id = ?2)'
+const BY_LINK = '(SELECT property_id FROM links WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > ?2)'
 
 interface PropertyRow {
   id: string
@@ -40,8 +42,8 @@ interface PlaceRow {
   rev: number
 }
 
-/** Reads a whole home in one round trip. `home` is a subquery for its id. */
-export async function readProperty(db: D1Database, home: string, values: (string | number)[]): Promise<Property | null> {
+/** Reads a whole home in one round trip. */
+async function readHome(db: D1Database, home: typeof OWN | typeof BY_LINK, values: [string, string | number]): Promise<Property | null> {
   const sql = [
     'SELECT id, name, contact_name, contact_phone, front_text, front_photo_id FROM properties WHERE id = ' + home,
     'SELECT id, width, height, taken_at FROM photos WHERE property_id = ' + home + ' ORDER BY taken_at IS NULL, taken_at, created_at, id',
@@ -87,9 +89,13 @@ function toPlace(row: PlaceRow): Place {
 }
 
 export async function getHome(db: D1Database, { homeId, managerId }: Owner): Promise<Property> {
-  const property = await readProperty(db, OWN, [homeId, managerId])
+  const property = await readHome(db, OWN, [homeId, managerId])
   if (!property) throw new HttpError('not_found')
   return property
+}
+
+export function getSharedHome(db: D1Database, tokenHash: string, now: number): Promise<Property | null> {
+  return readHome(db, BY_LINK, [tokenHash, now])
 }
 
 export interface HomeSummary {

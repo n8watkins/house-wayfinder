@@ -9,7 +9,7 @@ export const PHOTO_SIZES = ['small', 'full'] as const
 export type PhotoSize = (typeof PHOTO_SIZES)[number]
 
 const prefix = (homeId: string) => `p/${homeId}/`
-const key = (homeId: string, photoId: string, size: PhotoSize) => `${prefix(homeId)}${photoId}/${size}.jpg`
+export const photoKey = (homeId: string, photoId: string, size: PhotoSize) => `${prefix(homeId)}${photoId}/${size}.jpg`
 
 /**
  * Stores one photo: a small JPEG followed by a large one, `smallBytes` saying
@@ -41,8 +41,8 @@ export async function savePhoto(
 
   const options = { httpMetadata: { contentType: 'image/jpeg' } }
   await Promise.all([
-    env.PHOTOS.put(key(owner.homeId, photoId, 'small'), small.bytes, options),
-    env.PHOTOS.put(key(owner.homeId, photoId, 'full'), full.bytes, options),
+    env.PHOTOS.put(photoKey(owner.homeId, photoId, 'small'), small.bytes, options),
+    env.PHOTOS.put(photoKey(owner.homeId, photoId, 'full'), full.bytes, options),
   ])
   await env.DB.prepare(
     `INSERT INTO photos (property_id, id, width, height, taken_at, created_at)
@@ -59,7 +59,7 @@ export async function savePhoto(
 }
 
 const removeFiles = (env: CloudflareEnv, homeId: string, photoId: string) =>
-  env.PHOTOS.delete(PHOTO_SIZES.map((size) => key(homeId, photoId, size)))
+  env.PHOTOS.delete(PHOTO_SIZES.map((size) => photoKey(homeId, photoId, size)))
 
 /** A photo of this manager's own home, or null. */
 export async function findPhoto(env: CloudflareEnv, owner: Owner, photoId: string): Promise<Photo | null> {
@@ -73,7 +73,7 @@ export async function findPhoto(env: CloudflareEnv, owner: Owner, photoId: strin
 
 /** Sends a stored photo. The caller has already checked that this person may see it. */
 export async function sendPhoto(env: CloudflareEnv, homeId: string, photoId: string, size: PhotoSize, headers: HeadersInit): Promise<Response> {
-  const object = await env.PHOTOS.get(key(homeId, photoId, size))
+  const object = await env.PHOTOS.get(photoKey(homeId, photoId, size))
   if (!object) throw new HttpError('not_found')
   return new Response(await object.arrayBuffer(), {
     headers: { 'Content-Type': 'image/jpeg', 'Content-Disposition': 'inline', ...headers },

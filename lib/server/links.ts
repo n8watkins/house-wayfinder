@@ -2,7 +2,7 @@ import 'server-only'
 import { COUNT_LIMITS, linkExpiry, offlineUntil } from '../limits'
 import type { Property, ShareLink } from '../model'
 import { linkToken, sha256Hex, TOKEN_PATTERN } from '../security/token'
-import { getHome, readProperty, type Owner } from './homes'
+import { getHome, getSharedHome, type Owner } from './homes'
 import { HttpError } from './http'
 import type { LinkInput } from './input'
 
@@ -33,13 +33,15 @@ async function toLink(env: CloudflareEnv, row: LinkRow): Promise<ShareLink> {
   }
 }
 
+/** Working links first, so that every one of them can be seen and turned off however many have ended. */
 export async function listLinks(env: CloudflareEnv, { homeId, managerId }: Owner): Promise<ShareLink[]> {
   const { results } = await env.DB.prepare(
     `SELECT links.id, token_hash, label, include_alarm, links.created_at, expires_at, revoked_at, last_opened_at
      FROM links JOIN properties ON properties.id = property_id
-     WHERE property_id = ?1 AND manager_id = ?2 ORDER BY links.created_at DESC LIMIT 200`
+     WHERE property_id = ?1 AND manager_id = ?2
+     ORDER BY (revoked_at IS NULL AND expires_at > ?3) DESC, links.created_at DESC LIMIT ?4`
   )
-    .bind(homeId, managerId)
+    .bind(homeId, managerId, Date.now(), COUNT_LIMITS.activeLinksPerProperty + 50)
     .all<LinkRow>()
   return Promise.all(results.map((row) => toLink(env, row)))
 }
@@ -93,8 +95,6 @@ export interface Share {
   offlineUntil: number
 }
 
-const SHARED = '(SELECT property_id FROM links WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > ?2)'
-
 /**
  * What a link opens right now, or why it doesn't: "ended" for a link that ran
  * out or was turned off, "unknown" for one that never existed.
@@ -104,7 +104,7 @@ export async function openShare(env: CloudflareEnv, token: string): Promise<Shar
   const hash = await sha256Hex(token)
   const now = Date.now()
   const [property, link] = await Promise.all([
-    readProperty(env.DB, SHARED, [hash, now]),
+    getSharedHome(env.DB, hash, now),
     env.DB.prepare('SELECT include_alarm, expires_at, revoked_at FROM links WHERE token_hash = ?')
       .bind(hash)
       .first<Pick<LinkRow, 'include_alarm' | 'expires_at' | 'revoked_at'>>(),
