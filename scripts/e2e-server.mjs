@@ -7,6 +7,9 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
+process.env.WRANGLER_SEND_METRICS = 'false'
+process.env.WRANGLER_HIDE_BANNER = 'true'
+
 const host = process.env.E2E_HOST ?? '127.0.0.2'
 const port = process.env.E2E_PORT ?? '3141'
 const dir = '.wrangler/e2e'

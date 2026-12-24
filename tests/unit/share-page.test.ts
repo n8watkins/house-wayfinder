@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest'
+import { JUNIPER_HOUSE } from '@/demo/juniper-house'
+import { offlineUntil } from '@/lib/limits'
+import type { Property } from '@/lib/model'
+import { html, telHref } from '@/lib/share/html'
+import { renderEndedPage, renderSharePage } from '@/lib/share/render'
+import { alarmMentions, allPlaces, buildShareView, saveOrder, sharedPhotoIds } from '@/lib/share/view'
+import { aHome, aPhoto, aPlace, aStep } from '../support/home'
+
+const OPTIONS = { mode: 'link', photos: '/s/token/p/', cache: 'hw-share-test', offlineUntil: 1 } as const
+const page = (home: Property, includeAlarm = false) => renderSharePage(buildShareView(home, { includeAlarm }), OPTIONS)
+const DAY = 86_400_000
+
+describe('what a link shows', () => {
+  it('puts water, gas and power first, whatever order they were added in', () => {
+    const view = buildShareView({ ...JUNIPER_HOUSE, places: [...JUNIPER_HOUSE.places].reverse() }, { includeAlarm: true })
+    expect(allPlaces(view).slice(0, 3).map(({ kind }) => kind)).toEqual(['water', 'gas', 'electrical'])
+  })
+
+  it('says so when a shutoff is not mapped, and when a home has no gas', async () => {
+    const home = aHome({ contactName: 'Dana', contactPhone: '(505) 555-0148', places: [aPlace({ id: 'g', kind: 'gas', absent: true }), aPlace({ id: 'w', kind: 'water' })] })
+    expect(buildShareView(home, { includeAlarm: false }).shutoffs.map(({ state }) => state)).toEqual(['missing', 'absent', 'missing'])
+    const { body } = await page(home)
+    expect(body).toContain('No gas in this home')
+    expect(body).toContain('Not on this map. Call Dana.')
+  })
+
+  it('starts every route at the front door', () => {
+    for (const { steps } of allPlaces(buildShareView(JUNIPER_HOUSE, { includeAlarm: true }))) {
+      expect(steps[0]).toMatchObject({ text: JUNIPER_HOUSE.frontText, photo: { id: 'front' } })
+    }
+  })
+
+  it('leaves no trace of the alarm unless the link includes it', async () => {
+    const alarm = JUNIPER_HOUSE.places.find(({ kind }) => kind === 'alarm')!
+    const without = await page(JUNIPER_HOUSE)
+    const withIt = await page(JUNIPER_HOUSE, true)
+    for (const trace of [alarm.label, alarm.where, alarm.steps[1]!.text, 'photo="keypad"', 'photo="closet"']) {
+      expect(withIt.body).toContain(trace)
+      expect(without.body).not.toContain(trace)
+    }
+    const photos = sharedPhotoIds(buildShareView(JUNIPER_HOUSE, { includeAlarm: false }))
+    expect(photos.has('keypad')).toBe(false)
+    expect(photos.has('closet')).toBe(false)
+    expect(photos.has('front')).toBe(true)
+  })
+
+  it('serves only photos the page uses', () => {
+    const home = aHome({ photos: ['used', 'spare'].map(aPhoto), places: [aPlace({ id: 'w', kind: 'water', steps: [aStep('used')] })] })
+    expect([...sharedPhotoIds(buildShareView(home, { includeAlarm: true }))]).toEqual(['used'])
+  })
+
+  it('points out lines that still mention an alarm that was left out', () => {
+    const home = aHome({ places: [aPlace({ id: 'Panel', kind: 'electrical', where: 'Right of the alarm keypad' }), aPlace({ id: 'k', kind: 'alarm', where: 'Closet' })] })
+    expect(alarmMentions(home)).toEqual(['Right of the alarm keypad'])
+  })
+
+  it('saves small photos and readable floor plans before anything else', () => {
+    const { tasks, needed } = saveOrder(buildShareView(JUNIPER_HOUSE, { includeAlarm: false }))
+    expect(tasks[0]).toBe('valve/small')
+    expect(tasks.slice(0, needed)).toContain('plan-main/full')
+    expect(tasks.slice(needed).every((task) => task.endsWith('/full'))).toBe(true)
+    expect(new Set(tasks).size).toBe(tasks.length)
+  })
+})
+
+describe('the page itself', () => {
+  it('shows typed text as text, never as markup', async () => {
+    const nasty = '<img src=x onerror=alert(1)>"\'&</script>'
+    const home = aHome({
+      name: nasty, contactName: nasty, contactPhone: '505 555 0148', frontText: nasty, photos: [aPhoto('a')], floors: [{ id: 'f', name: nasty, photoId: 'a' }],
+      places: [aPlace({ id: 'w', kind: 'water', label: nasty, where: nasty, notes: nasty, steps: [{ id: 's', text: nasty, photoId: 'a', mark: null }], pin: { floorId: 'f', x: 0, y: 1 } })],
+    })
+    const { body } = await page(home)
+    expect(body).not.toContain('<img src=x')
+    expect(body.match(/<\/script>/g)).toHaveLength(1)
+    expect(body).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;')
+  })
+
+  it('allows its own script and style by hash, and nothing else', async () => {
+    const { body, headers } = await page(JUNIPER_HOUSE)
+    const policy = headers['Content-Security-Policy']!
+    const hash = async (text: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('base64')
+    const inside = (tag: string) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(body)![1]!
+    expect(policy).toContain(`script-src 'sha256-${await hash(inside('script'))}'`)
+    expect(policy).toContain(`style-src 'sha256-${await hash(inside('style'))}'`)
+    expect(policy).toContain("default-src 'none'")
+    expect(body).not.toMatch(/ on\w+="| style="/)
+  })
+
+  it('is never kept by anything between us and the phone', async () => {
+    const { headers } = await page(JUNIPER_HOUSE)
+    expect(headers).toMatchObject({ 'Cache-Control': 'private, no-store, no-transform', 'Referrer-Policy': 'no-referrer' })
+    expect(headers['X-Robots-Tag']).toContain('noindex')
+  })
+
+  it('gets a new version when anything on it changes', async () => {
+    const version = async (home: Property) => (await page(home)).headers['X-Wayfinder-Version']
+    expect(await version(JUNIPER_HOUSE)).toBe(await version(structuredClone(JUNIPER_HOUSE)))
+    expect(await version({ ...JUNIPER_HOUSE, contactPhone: '(505) 555-0149' })).not.toBe(await version(JUNIPER_HOUSE))
+  })
+
+  it('says the same thing for every link that does not work', async () => {
+    const { body, headers } = await renderEndedPage()
+    expect(headers['X-Wayfinder-Link']).toBe('ended')
+    expect(headers['X-Wayfinder']).toBeUndefined()
+    expect(body).toContain('This link doesn’t work any more')
+  })
+})
+
+describe('small parts', () => {
+  it('escapes text and attributes, and refuses anything else', () => {
+    expect(html`<a title="${'"><b>'}">${'<b>'}${null}${false}${0}</a>`.source).toBe('<a title="&quot;&gt;&lt;b&gt;">&lt;b&gt;0</a>')
+    expect(() => html`${Number.NaN}`).toThrow()
+    expect(() => html`${{} as never}`).toThrow()
+  })
+
+  it('makes a phone link from digits only', () => {
+    expect(telHref('(505) 555-0148')).toBe('tel:5055550148')
+    expect(telHref('+1 505-555-0148 ext. 12')).toBe('tel:+15055550148,12')
+    expect(telHref('javascript:alert(1)')).toBe('tel:1')
+  })
+
+  it('lets a saved copy last 30 days, 7 with the alarm, and never longer than the link', () => {
+    expect(offlineUntil({ expiresAt: 365 * DAY, includeAlarm: false }, 0)).toBe(30 * DAY)
+    expect(offlineUntil({ expiresAt: 365 * DAY, includeAlarm: true }, 0)).toBe(7 * DAY)
+    expect(offlineUntil({ expiresAt: 2 * DAY, includeAlarm: false }, 0)).toBe(2 * DAY)
+  })
+})
