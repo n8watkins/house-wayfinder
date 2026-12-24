@@ -10,7 +10,7 @@ import type { Place, Point, Property, Step } from '../lib/model'
  * the example to their own homes, they get ids of their own
  * (lib/server/example.ts).
  */
-const PHOTO_SIZE = { width: 1280, height: 960 }
+const PHOTO_SIZE = { width: 960, height: 720 }
 const ROUTE_PHOTOS = [
   'front', 'hall', 'hall-stairs', 'closet', 'keypad', 'laundry-door', 'laundry', 'valve', 'stairs', 'lower-hall',
   'utility', 'panel', 'furnace', 'furnace-switch', 'kitchen', 'extinguisher', 'path', 'gate', 'side-yard', 'gas-meter',
@@ -117,7 +117,7 @@ export const JUNIPER_HOUSE: Property = {
       steps: [
         step('Go in. Walk straight down the hall to the kitchen.', 'hall', at(0.44, 0.47)),
         step('It hangs on the far wall, right of the back door.', 'kitchen', at(0.534, 0.477)),
-        step('', 'extinguisher', at(0.522, 0.544)),
+        step('Lift it straight up off its hook.', 'extinguisher', at(0.522, 0.544)),
       ],
       notes: '',
       pin: { floorId: 'main', x: 0.4454, y: 0.0774 },
