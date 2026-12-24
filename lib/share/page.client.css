@@ -1,0 +1,135 @@
+/* The share page. System fonts and one light theme on purpose: nothing extra to
+   download on one bar of signal, and black on white reads in sun and in a dark
+   basement. Colour always means a utility (the US marking colours: blue water,
+   yellow gas, red electric) and is never the only sign of anything. */
+:root { color-scheme: only light; }
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  font: 100%/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: #fff; color: #000; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+/* iPhone: follow the text size chosen in Settings. */
+@supports (font: -apple-system-body) {
+  @media (hover: none) { html { font: -apple-system-body; font-family: system-ui, -apple-system, sans-serif; } }
+}
+body { margin: 0 auto; max-width: 40rem; padding: 0 1rem 2rem; overflow-wrap: break-word; }
+h1, h2, p, ol, ul { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+a { color: inherit; }
+a:focus-visible, button:focus-visible, h1:focus-visible { outline: 4px solid #000; outline-offset: 3px; }
+h1:focus { outline: none; }
+.symbols { display: none; }
+.icon { flex: none; width: 2.75rem; height: 2.75rem; fill: currentColor; }
+
+.water { --sign: #0b4a86; --ink: #fff; }
+.gas { --sign: #ffd21f; --ink: #000; }
+.electrical { --sign: #a3121f; --ink: #fff; }
+.hvac, .alarm, .other { --sign: #000; --ink: #fff; }
+
+/* First screen: the emergency view. */
+.name { padding-top: .75rem; font-size: 1.125rem; }
+.home h1 { font-size: 1.625rem; line-height: 1.15; font-weight: 800; padding-bottom: .625rem; }
+.home h2 { font-size: 1.25rem; padding: .75rem 0 .625rem; }
+.home li + li { margin-top: .625rem; }
+
+/* A shutoff is a sign: solid colour, a line just inside the edge, one icon. */
+.sign {
+  position: relative; display: flex; align-items: center; gap: .875rem;
+  min-height: 6.25rem; padding: .875rem 1.125rem; border-radius: 1rem;
+  background: var(--sign); color: var(--ink); text-decoration: none;
+}
+.sign::after {
+  content: ""; position: absolute; top: .25rem; right: .25rem; bottom: .25rem; left: .25rem;
+  border: 2px solid currentColor; border-radius: .75rem; pointer-events: none;
+}
+.sign b, .row b { display: block; font-weight: 800; line-height: 1.12; }
+.sign b { font-size: min(1.75rem, 11vw); }
+span.where, span.warn { display: block; }
+.sign .where { font-size: 1.125rem; line-height: 1.25; margin-top: .25rem; }
+.sign .warn { font-size: 1rem; line-height: 1.25; font-weight: 700; margin-top: .375rem; }
+.unmapped {
+  display: flex; align-items: center; gap: .875rem; min-height: 4.5rem; padding: .625rem 1.125rem;
+  border: 2px dashed #000; border-radius: 1rem; text-decoration: none; font-size: 1.125rem; line-height: 1.25;
+}
+.unmapped b { display: block; font-size: 1.375rem; line-height: 1.15; }
+.row {
+  display: block; min-height: 4rem; padding: .75rem 1rem; border: 2px solid #000; border-radius: .75rem;
+  text-decoration: none; font-size: 1.125rem; line-height: 1.3;
+}
+.row b { font-size: 1.25rem; font-weight: 700; margin-bottom: .125rem; }
+.status { min-height: 2.75rem; padding: .625rem 0; font-size: 1rem; }
+.status button { font: inherit; font-weight: 700; padding: .5rem 0; border: 0; background: none; color: inherit; text-decoration: underline; }
+
+/* One place: the same sign, then the way there. */
+.route, .route:target ~ .home { display: none; }
+.route:target { display: block; }
+.route:has(:target) { display: block; }
+.route:has(:target) ~ .home { display: none; }
+.bar {
+  position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  margin: 0 -1rem; padding: 0 1rem; background: #fff; border-bottom: 2px solid #000;
+}
+.bar a { display: flex; align-items: center; min-height: 3.125rem; font-size: 1.0625rem; font-weight: 700; }
+.bar a:last-child:not(:first-child) { text-align: right; }
+@media (max-height: 30em) { .bar { position: static; } }
+.route .sign { margin: .75rem 0; padding: 1rem 1.125rem; }
+.route .sign div { flex: 1 1 9rem; min-width: 0; }
+.route h1 { font-size: 1.625rem; line-height: 1.12; font-weight: 800; }
+.thumb { position: relative; z-index: 1; flex: none; width: 5.5rem; height: 5.5rem; border: 3px solid var(--ink); border-radius: .5rem; overflow: hidden; background: #e6e8ec; }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.safety { border-left: .375rem solid #000; padding: .125rem 0 .125rem .75rem; font-size: 1.0625rem; font-weight: 700; margin: 0 0 .75rem; }
+.safety p + p { margin-top: .375rem; }
+.count { font-size: 1.125rem; padding: .25rem 0 .875rem; }
+.steps > li { margin-bottom: 1.75rem; scroll-margin-top: 4rem; }
+.do { display: flex; gap: .75rem; align-items: center; min-height: 2.5rem; font-size: 1.375rem; font-weight: 700; line-height: 1.22; margin-bottom: .625rem; }
+.do span { flex: none; align-self: flex-start; display: grid; place-items: center; min-width: 2.5rem; height: 2.5rem; border-radius: 1.25rem; background: #000; color: #fff; font-size: 1.25rem; font-weight: 800; }
+.alone .do { font-size: 1.625rem; background: #f0f0f0; padding: 1.25rem 1rem; margin: 0 -1rem; }
+.arrived { font-size: 1.25rem; font-weight: 800; background: var(--sign); color: var(--ink); margin: 0 -1rem .75rem; padding: .625rem 1rem; }
+
+/* A photo's box has its final size before the photo arrives, so nothing jumps. */
+.photo { position: relative; margin: 0 -1rem; background: #e6e8ec; }
+.photo svg { display: block; position: relative; z-index: 1; width: 100%; max-height: 65vh; max-height: 65svh; overflow: visible; pointer-events: none; }
+.photo img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+.photo.shown { background: none; }
+.photo .wait { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; padding: 1rem; text-align: center; font-size: 1.125rem; color: #333; }
+.photo.shown .wait { display: none; }
+.wait button { font: inherit; font-weight: 700; min-height: 3rem; padding: .5rem 1rem; border: 2px solid #000; border-radius: .75rem; background: #fff; color: #000; }
+.ring-edge { fill: none; stroke: #000; }
+.ring { fill: none; stroke: #ffe100; }
+.plan svg { max-height: none; }
+.pole { stroke: #000; }
+.dot { fill: #fff; stroke: #000; }
+.flag { fill: var(--sign); stroke: #000; }
+.flag-icon { fill: var(--ink); color: var(--ink); }
+
+.route h2 { font-size: 1.375rem; line-height: 1.2; font-weight: 800; padding: .25rem 0 .5rem; }
+.notes { font-size: 1.375rem; line-height: 1.3; }
+.notes li + li { margin-top: .625rem; }
+.part { margin-bottom: 1.75rem; }
+.there { font-size: 1.125rem; margin-top: .875rem; }
+.there p + p { margin-top: .5rem; }
+.button {
+  display: flex; align-items: center; justify-content: center; min-height: 4rem; padding: .75rem 1rem; margin-top: .75rem;
+  border: 3px solid #000; border-radius: .75rem; font-size: 1.25rem; font-weight: 800; line-height: 1.2; text-align: center; text-decoration: none;
+  width: 100%; background: #fff; color: #000; font-family: inherit;
+}
+.foot { font-size: 1.0625rem; padding-top: 1.25rem; }
+.foot button { display: block; font: inherit; min-height: 3rem; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; }
+[hidden] { display: none !important; }
+
+/* Pages that say one thing: a link that ended, a phone with no copy. */
+.message { padding-top: 3rem; }
+.message h1 { font-size: 1.75rem; line-height: 1.15; font-weight: 800; }
+.message p { font-size: 1.25rem; margin: .75rem 0 1.25rem; }
+
+.preview { margin: 0 -1rem; padding: .75rem 1rem; background: #000; color: #fff; font-size: 1rem; }
+.preview a { display: inline-block; font-weight: 700; padding: .375rem 1rem .375rem 0; }
+.preview a:focus-visible { outline-color: #fff; }
+
+/* A phone on its side: photo left, words right. */
+@media (orientation: landscape) and (max-height: 31em) {
+  .steps > li:not(.alone) { display: grid; grid-template-columns: 58% 1fr; column-gap: 1rem; align-items: start; }
+  .steps > li:not(.alone) > .photo { grid-column: 1; grid-row: 1 / span 3; margin-right: 0; }
+  .steps > li:not(.alone) > .photo svg { max-height: 88vh; max-height: 88svh; }
+  .steps > li:not(.alone) > .do, .steps > li:not(.alone) > .arrived { grid-column: 2; margin-left: 0; }
+}
