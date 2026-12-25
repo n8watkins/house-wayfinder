@@ -299,8 +299,9 @@ test.describe('with bad signal', () => {
     await page.reload({ waitUntil: 'commit' })
     await expect(page.locator('#home .sign.water')).toContainText(water.where)
     await page.getByRole('link', { name: /Water shutoff/ }).click()
-    network.set('good')
+    // The signal is back while the last request still hangs. That one fails, and the page doesn't wait before it asks again.
     await signalReturns(page)
+    network.set('good')
     // Said on the way there too: following old directions is worse than being interrupted.
     await expect(page.getByText('This map has changed since it was saved.')).toBeVisible()
     await expect.poll(() => page.evaluate(async (photo) => !!(await caches.match(`/s/_saved/${photo}/small.jpg`)), photoId)).toBe(true)
