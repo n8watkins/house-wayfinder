@@ -18,11 +18,15 @@ type Signal =
 export interface Network {
   url: string
   set: (signal: Signal) => void
+  /** Loses single requests: `which` gets the path, and how many times it has been asked for. */
+  lose: (which: (path: string, time: number) => boolean) => void
   close: () => Promise<void>
 }
 
 export async function startNetwork(server: string): Promise<Network> {
   let signal: Signal = 'good'
+  let isLost = (_path: string, _time: number) => false
+  const asked = new Map<string, number>()
   const sockets = new Set<Socket>()
 
   const answer = (incoming: IncomingMessage, outgoing: ServerResponse) => {
@@ -31,6 +35,13 @@ export async function startNetwork(server: string): Promise<Network> {
     if (signal === 'portal') {
       outgoing.writeHead(200, { 'Content-Type': 'text/html' })
       return void outgoing.end('<!doctype html><title>Guest Wi-Fi</title><h1>Welcome to Guest Wi-Fi</h1>')
+    }
+    const path = incoming.url!
+    asked.set(path, (asked.get(path) ?? 0) + 1)
+    if (isLost(path, asked.get(path)!)) {
+      // Not a cut connection: browsers quietly try those again by themselves.
+      outgoing.writeHead(503)
+      return void outgoing.end()
     }
     const { host: _, ...headers } = incoming.headers
     const onward = request(`${server}${incoming.url}`, { method: incoming.method, headers }, (reply) => {
@@ -55,6 +66,9 @@ export async function startNetwork(server: string): Promise<Network> {
       signal = next
       // Connections that are still open would carry on as if nothing had changed.
       for (const socket of sockets) socket.destroy()
+    },
+    lose: (which) => {
+      isLost = which
     },
     close: () =>
       new Promise((resolve) => {

@@ -19,11 +19,12 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url)
     const https = url.protocol === 'https:'
-    // The uptime check answers before Next.js, sign-in or the database.
-    if (url.pathname === '/healthz') return new Response('ok\n', { headers: { 'Cache-Control': 'no-store' } })
-
     const policy = managerPolicy({ nonce: createNonce(), https })
-    const response = refusedBody(request, url.pathname) ?? (await openNextResponse(request, env, ctx, policy))
+    const response =
+      // The uptime check answers before Next.js, sign-in or the database.
+      url.pathname === '/healthz'
+        ? new Response('ok\n', { headers: { 'Cache-Control': 'no-store' } })
+        : (refusedBody(request, url.pathname) ?? (await openNextResponse(request, env, ctx, policy)))
 
     const secured = new Response(response.body, response)
     // Share pages bring a stricter policy of their own (lib/share/render.ts).
@@ -52,7 +53,18 @@ function openNextResponse(request: Request, env: CloudflareEnv, ctx: ExecutionCo
   // script it renders. Any CSP header a client sent is replaced.
   const headers = new Headers(request.headers)
   headers.set('Content-Security-Policy', policy)
-  return (openNext as OpenNextHandler).fetch(new Request(request, { headers, cf: request.cf, signal: request.signal }), env, ctx)
+  return (openNext as OpenNextHandler).fetch(new Request(new Request(readable(request.url), request), { headers, cf: request.cf, signal: request.signal }), env, ctx)
+}
+
+/** Next.js fails on an address like "/s/%zz". Taken literally, it is simply one that doesn't exist. */
+function readable(address: string): string {
+  const url = new URL(address)
+  try {
+    decodeURIComponent(url.pathname)
+  } catch {
+    url.pathname = url.pathname.replaceAll('%', '%25')
+  }
+  return url.href
 }
 
 /**

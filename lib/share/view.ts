@@ -1,4 +1,4 @@
-import { SHUTOFFS, type Kind, type Shutoff } from '../kinds'
+import { mentionsAlarm, SHUTOFFS, type Kind, type Shutoff } from '../kinds'
 import { DEFAULT_FRONT_TEXT, isMapped, type Photo, type Place, type Point, type Property } from '../model'
 
 /**
@@ -115,11 +115,18 @@ export function saveOrder(view: ShareView): { tasks: string[]; needed: number } 
   return { tasks: [...new Set([...needed, ...large])], needed: needed.size }
 }
 
-/** Lines that mention the alarm in what a link without the alarm would send. */
-export function alarmMentions(property: Property): string[] {
-  const view = buildShareView(property, { includeAlarm: false })
-  const lines = [property.name, ...allPlaces(view).flatMap((place) => [
+/** A key that opens a door: not the kind that turns a valve, and not a "key pad". */
+const mentionsKey = (text: string) =>
+  /\bkeys?\b(?![ -]?pad)/i.test(text.replace(/\b(?:water|meter|curb|gas|valve|stop|hex|allen|bleed|radiator) keys?\b/gi, ''))
+
+/** Lines on a link that may give away more than where things are: that there is an alarm, or where a key is. */
+export function tellingLines(property: Property, options: { includeAlarm: boolean }): { line: string; about: string }[] {
+  const view = buildShareView(property, options)
+  const lines = [property.name, property.contactName, ...allPlaces(view).flatMap((place) => [
     place.label, place.where, ...place.notes, ...place.steps.map((step) => step.text), place.plan?.floor ?? '',
   ])]
-  return [...new Set(lines.filter((line) => /\b(?:burglar|security|alarms?|key ?pads?)\b/i.test(line)))]
+  return [...new Set(lines)].flatMap((line) => {
+    const about = [!options.includeAlarm && mentionsAlarm(line) && 'an alarm', mentionsKey(line) && 'a key'].filter(Boolean)
+    return about.length > 0 ? [{ line, about: about.join(' and ') }] : []
+  })
 }

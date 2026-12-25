@@ -65,14 +65,14 @@ export const JUNIPER_HOUSE: Property = {
     place('gas', {
       kind: 'gas',
       label: 'Gas shutoff',
-      where: 'Outside, right side of the house, on the pipe left of the meter',
+      where: 'Outside, right side of the house, on the pipe left of the meter. Bring a wrench.',
       steps: [
         step('Stay outside. Facing the front door, take the path to your right.', 'path', at(0.525, 0.503)),
         step('Go through the wooden gate at the corner of the house.', 'gate', at(0.506, 0.621)),
         step('Walk past the air conditioner to the gas meter on the wall.', 'side-yard', at(0.487, 0.5)),
         step('The valve is on the pipe left of the meter, near the ground. It has a red tag.', 'gas-meter', at(0.413, 0.649)),
       ],
-      notes: 'It takes an adjustable wrench to turn.',
+      notes: 'Turn it a quarter turn with the wrench, until the flat part sits across the pipe.',
       pin: { floorId: 'outside', x: 0.7903, y: 0.4319 },
     }),
     place('electrical', {

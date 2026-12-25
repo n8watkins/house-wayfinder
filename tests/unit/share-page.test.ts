@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { JUNIPER_HOUSE } from '@/demo/juniper-house'
+import { kindOf } from '@/lib/kinds'
 import { offlineUntil } from '@/lib/limits'
 import type { Property } from '@/lib/model'
 import { html, telHref } from '@/lib/share/html'
 import { renderEndedPage, renderSharePage } from '@/lib/share/render'
-import { alarmMentions, allPlaces, buildShareView, saveOrder, sharedPhotoIds } from '@/lib/share/view'
+import { allPlaces, buildShareView, saveOrder, sharedPhotoIds, tellingLines } from '@/lib/share/view'
 import { aHome, aPhoto, aPlace, aStep } from '../support/home'
 
 const OPTIONS = { mode: 'link', photos: '/s/token/p/', cache: 'hw-share-test', offlineUntil: 1 } as const
@@ -52,7 +53,23 @@ describe('what a link shows', () => {
 
   it('points out lines that still mention an alarm that was left out', () => {
     const home = aHome({ places: [aPlace({ id: 'Panel', kind: 'electrical', where: 'Right of the alarm keypad' }), aPlace({ id: 'k', kind: 'alarm', where: 'Closet' })] })
-    expect(alarmMentions(home)).toEqual(['Right of the alarm keypad'])
+    expect(tellingLines(home, { includeAlarm: false })).toEqual([{ line: 'Right of the alarm keypad', about: 'an alarm' }])
+    expect(tellingLines(home, { includeAlarm: true })).toEqual([])
+    expect(tellingLines({ ...home, contactName: 'Dana at Apex Alarm Company' }, { includeAlarm: false })).toHaveLength(2)
+  })
+
+  it('points out where a key is, but not the kind that turns a valve', () => {
+    const home = aHome({ photos: [aPhoto('a')], places: [aPlace({ id: 'w', kind: 'water', where: 'Here', steps: [aStep('a')] })] })
+    const lines = (frontText: string) => tellingLines({ ...home, frontText }, { includeAlarm: true })
+    for (const text of ['Front door. The spare key is under the blue pot.', 'Keys hang in the garage']) expect(lines(text), text).toEqual([{ line: text, about: 'a key' }])
+    for (const text of ['The water key hangs beside it', 'Use a hex key', 'By the key pad', 'The door by the turkey coop']) expect(lines(text), text).toEqual([])
+  })
+
+  it('knows a burglar alarm by any name, and one that everyone may find', () => {
+    for (const label of ['Alarm panel', 'Burglar alarm', 'Garage key pad', 'Security system', 'Alarm panel by the fire extinguisher']) {
+      expect(kindOf(label), label).toBe('alarm')
+    }
+    for (const label of ['Smoke alarm', 'Fire alarm panel', 'Sump pump alarm', 'Pool pump', 'Water heater']) expect(kindOf(label), label).toBe('other')
   })
 
   it('saves small photos and readable floor plans before anything else', () => {

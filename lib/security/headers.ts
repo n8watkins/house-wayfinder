@@ -13,22 +13,20 @@
  */
 export interface CspOptions {
   nonce: string
-  /** `next dev` needs eval for React's debugging and a websocket for reloads. */
-  dev?: boolean
   /** Only an https page may upgrade its requests (local previews are http). */
   https?: boolean
 }
 
-export function managerPolicy({ nonce, dev = false, https = false }: CspOptions): string {
+export function managerPolicy({ nonce, https = false }: CspOptions): string {
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
     // Next takes the nonce from the first directive that starts with "script-src".
-    'script-src': ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(dev ? ["'unsafe-eval'"] : [])],
+    'script-src': ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"],
     'style-src': ["'self'", "'unsafe-inline'"],
     // blob: shows a photo while it is still waiting to upload.
     'img-src': ["'self'", 'data:', 'blob:'],
     'font-src': ["'self'"],
-    'connect-src': ["'self'", ...(dev ? ['ws:'] : [])],
+    'connect-src': ["'self'"],
     'object-src': ["'none'"],
     'base-uri': ["'none'"],
     'form-action': ["'self'"],

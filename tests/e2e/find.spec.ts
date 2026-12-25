@@ -1,8 +1,10 @@
-import { ageSavedCopy, changeSavedCopy, expect, expectPhotosDrawn, test, withDatabase } from './support'
+import { ageSavedCopy, changeSavedCopy, expect, expectPhotosDrawn, signalReturns, test, withDatabase } from './support'
 
 /** What a maintenance person meets: a link, on a phone, with whatever signal there is. */
 
-const SAVED = 'Saved on this phone. Works with no signal.'
+const SAVED = 'Saved on this phone. Works with no signal until'
+/** An hour old can also be yesterday. */
+const COPY = /This is the copy saved (?:today at|on) /
 const path = (url: string) => new URL(url).pathname
 const token = (url: string) => path(url).split('/')[2]!
 
@@ -17,13 +19,33 @@ test('one tap from the link to the way to the water shutoff', async ({ page, man
   await expect(water.getByRole('heading', { level: 1 })).toBeFocused()
   await expect(page.locator('#home')).toBeHidden()
   await expect(water.locator('.do').first()).toContainText('Start at the front door')
-  await expect(water.locator('.arrived')).toHaveText('You are here: Water shutoff')
+  await expect(water.locator('.arrived')).toHaveText('This is it: Water shutoff')
   await expect(water.locator('.step').last().locator('.ring')).toHaveCount(1)
   await expect(water.getByRole('link', { name: 'Stuck? Call Dana' })).toHaveAttribute('href', 'tel:5055550148')
   await expectPhotosDrawn(page, 'water')
 
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Emergency shutoffs' })).toBeVisible()
+})
+
+test('a double tap on the list does not skip the way', async ({ page, manager }) => {
+  await page.clock.install()
+  await page.goto((await manager.link(await manager.exampleHome())).url!)
+  await page.clock.pauseAt(new Date(Date.now() + 60_000))
+  await page.getByRole('link', { name: /Water shutoff/ }).click()
+  const jump = page.locator('#water [data-jump]').first()
+  const scrolled = () => page.evaluate(() => scrollY)
+  await jump.click()
+  expect(await scrolled()).toBe(0)
+  await page.clock.runFor(1000)
+  await jump.click()
+  expect(await scrolled()).toBeGreaterThan(200)
+})
+
+test('says that nothing is saved on a phone with the wrong date', async ({ page, manager }) => {
+  await page.clock.setFixedTime(Date.now() + 400 * 864e5)
+  await page.goto((await manager.link(await manager.exampleHome())).url!)
+  await expect(page.locator('#status')).toHaveText('Not saved, because the date on this phone looks wrong. Keep this page open.')
 })
 
 test.describe('with bad signal', () => {
@@ -38,8 +60,8 @@ test.describe('with bad signal', () => {
     await context.setOffline(true)
     const fresh = await context.newPage()
     await fresh.goto(`${network.url}${path(url!)}`)
-    await expect(fresh.locator('#status')).toContainText('No signal. This is the copy saved today at')
-    for (const place of await fresh.locator('#home li a').all()) {
+    await expect(fresh.locator('#status')).toContainText(COPY)
+    for (const place of await fresh.locator('.home li a').all()) {
       const key = (await place.getAttribute('href'))!.slice(1)
       await place.click()
       await expectPhotosDrawn(fresh, key)
@@ -51,12 +73,29 @@ test.describe('with bad signal', () => {
     const { url } = await manager.link(await manager.exampleHome())
     await page.goto(network.url + path(url!))
     await expect(page.locator('#status')).toContainText(SAVED)
+    await ageSavedCopy(page, 60)
 
     network.set('stuck')
     const started = Date.now()
     await page.reload({ waitUntil: 'commit' })
-    await expect(page.getByRole('link', { name: /Water shutoff/ })).toBeVisible()
-    expect(Date.now() - started).toBeLessThan(4000)
+    await expect(page.locator('#status')).toContainText(COPY)
+    await page.getByRole('link', { name: /Water shutoff/ }).click()
+    await expectPhotosDrawn(page, 'water')
+    // Photos included: nothing that is on the phone waits for the network.
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+
+  test('one lost request does not keep a map from being saved', async ({ page, manager, network }) => {
+    const map = path((await manager.link(await manager.exampleHome())).url!)
+    // The page opens, and then both things it needs besides the photos fail once.
+    network.lose((asked, time) => (asked === '/s/sw.js' && time === 1) || (asked === map && time === 2))
+    await page.goto(network.url + map)
+    await expect(page.locator('#status')).toContainText('No signal, and not saved yet. Keep this page open.')
+    await signalReturns(page)
+    await expect(page.locator('#status')).toContainText(SAVED)
+
+    network.set('none')
+    await page.reload()
     await page.getByRole('link', { name: /Water shutoff/ }).click()
     await expectPhotosDrawn(page, 'water')
   })
@@ -87,6 +126,41 @@ test.describe('with bad signal', () => {
     await expectPhotosDrawn(page, 'water')
   })
 
+  test('photos that failed are asked for again in the order of the way', async ({ page, manager }) => {
+    const { url } = await manager.link(await manager.exampleHome())
+    const asked: string[] = []
+    let isGood = false
+    await page.clock.install()
+    await page.route('**/p/**', (route) => {
+      if (!isGood) return route.abort()
+      asked.push(route.request().url().split('/p/')[1]!.split('/')[0]!)
+      return route.continue()
+    })
+    await page.goto(`${url}#water`)
+    // Three tries each, and then it waits for signal.
+    for (let i = 0; i < 5; i++) {
+      await page.clock.runFor(4000)
+      await page.waitForTimeout(100)
+    }
+    isGood = true
+    await signalReturns(page)
+    await expectPhotosDrawn(page, 'water')
+    // The place itself, which is at the top of the page, then the front door and the way from there.
+    const onPage = await page.locator('#water [data-photo]').evaluateAll((boxes) => boxes.map((box) => (box as HTMLElement).dataset.photo))
+    expect(asked.slice(0, 3)).toEqual(onPage.slice(0, 3))
+  })
+
+  test('says which photo is missing once the signal is gone', async ({ page, context, manager, network }) => {
+    const home = await manager.exampleHome()
+    const valve = (await manager.read(home)).places.find(({ kind }) => kind === 'water')!.steps.at(-1)!.photoId!
+    const map = path((await manager.link(home)).url!)
+    network.lose((asked) => asked.includes(`/p/${valve}/`))
+    await page.goto(`${network.url}${map}#water`)
+    await expect(page.locator('#water .photo.shown')).toHaveCount((await page.locator('#water .photo').count()) - 1)
+    await context.setOffline(true)
+    await expect(page.locator(`#water .photo[data-photo="${valve}"]`)).toHaveText('This photo is not saved. Follow the words.')
+  })
+
   test('says so when a map was never saved and there is no signal', async ({ page, manager, network }) => {
     const [first, second] = [await manager.link(await manager.exampleHome()), await manager.link(await manager.home())]
     await page.goto(network.url + path(first.url!))
@@ -113,6 +187,18 @@ test.describe('with bad signal', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('No signal, and this map is not saved on this phone')
   })
 
+  test('a page that stayed open notices when its link is turned off', async ({ page, manager }) => {
+    await page.clock.install()
+    const home = await manager.exampleHome()
+    const link = await manager.link(home)
+    await page.goto(link.url!)
+    await expect(page.locator('#status')).toContainText(SAVED)
+    await manager.call('DELETE', `/api/homes/${home}/links/${link.id}`)
+    await page.clock.runFor(61_000)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
+  })
+
   test('a link that has run out stops, online and offline', async ({ page, manager, network }) => {
     const link = await manager.link(await manager.exampleHome(), { days: 1 })
     await page.goto(network.url + path(link.url!))
@@ -132,7 +218,7 @@ test.describe('with bad signal', () => {
     expect((await page.request.get(`${network.url}${path(link.url!)}/p/x/full.jpg`)).status()).toBe(404)
   })
 
-  test('offers the new version when the map changed after it was saved', async ({ page, manager, network }) => {
+  test('saves the new version whole when the map changed after it was saved', async ({ page, manager, network }) => {
     const home = await manager.exampleHome()
     const { url } = await manager.link(home)
     await page.goto(network.url + path(url!))
@@ -140,15 +226,28 @@ test.describe('with bad signal', () => {
 
     const water = (await manager.read(home)).places.find(({ kind }) => kind === 'water')!
     const { id, ...place } = water
-    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...place, where: 'Moved: now in the garage' })
+    const photoId = await manager.photo(home, 'plan-main')
+    const steps = [...place.steps, { id: 'new', text: 'It moved to here.', photoId, mark: null }]
+    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...place, where: 'Moved: now in the garage', steps })
+    await ageSavedCopy(page, 5)
 
     // Too slow to wait for, so the saved copy opens; then the signal gets better.
     network.set('stuck')
     await page.reload({ waitUntil: 'commit' })
     await expect(page.locator('#home .sign.water')).toContainText(water.where)
+    await page.getByRole('link', { name: /Water shutoff/ }).click()
     network.set('good')
-    await page.reload()
+    await signalReturns(page)
+    // Said on the way there too: following old directions is worse than being interrupted.
+    await expect(page.getByText('This map has changed since it was saved.')).toBeVisible()
+    await expect.poll(() => page.evaluate(async (photo) => !!(await caches.match(`/s/_saved/${photo}/small.jpg`)), photoId)).toBe(true)
+
+    // The signal goes again before anyone looks at it.
+    network.set('none')
+    await page.getByRole('button', { name: 'Show the new one' }).click()
+    await expect(page.locator('#water .do').last()).toContainText('It moved to here.')
     await expect(page.locator('#home .sign.water')).toContainText('Moved: now in the garage')
+    await expectPhotosDrawn(page, 'water')
   })
 })
 
@@ -212,6 +311,11 @@ test('a link opens its own home and nothing else', async ({ page, manager }) => 
   const guess = await page.request.get(`/s/${token(url!).replace(/^./, (c) => (c === '0' ? '1' : '0'))}`)
   expect(guess.status()).toBe(404)
   expect(await guess.text()).toContain('This link doesn’t work any more')
+
+  // A link that was mangled on the way here, by a mail program for one.
+  const broken = await page.request.get('/s/%zz')
+  expect(broken.status()).toBe(404)
+  expect(await broken.text()).toContain('This link doesn’t work any more')
 })
 
 test('the example is open to everyone, at an address that can be read out', async ({ page }) => {

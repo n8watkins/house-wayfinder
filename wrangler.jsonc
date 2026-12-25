@@ -13,8 +13,6 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  // OpenNext renders pages again by calling the Worker itself.
-  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "house-wayfinder" }],
   // Accounts, homes and share links. Schema in migrations/.
   "d1_databases": [{ "binding": "DB", "database_name": "house-wayfinder", "migrations_dir": "migrations" }],
   // Photos. The bucket stays private: every picture is served by the Worker,

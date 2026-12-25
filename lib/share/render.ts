@@ -26,8 +26,8 @@ export interface SharePageOptions {
   cache: string
   /** When the saved copy on a phone stops opening. */
   offlineUntil: number
-  /** Where "Back to editing" goes, in a preview. */
-  editor?: string
+  /** For a preview: where "Back to editing" goes, and what became of the alarm if the home has one. */
+  preview?: { editor: string; alarm: 'shown' | 'left out' | null }
 }
 
 const STYLE = PAGE + MARKS
@@ -39,9 +39,9 @@ export interface SharePage {
 
 export async function renderSharePage(view: ShareView, options: SharePageOptions): Promise<SharePage> {
   const { tasks, needed } = saveOrder(view)
-  const content = html`${options.mode === 'preview' && preview(options.editor ?? '/homes')}
-<main>${allPlaces(view).map((place) => route(place, view, options.photos))}
-${home(view)}</main>`
+  const content = html`${options.preview && previewBar(options.preview)}
+<main>${home(view)}
+${allPlaces(view).map((place) => route(place, view, options.photos))}</main>`
   // Changes whenever anything on the page does, so a phone can tell its saved copy is out of date.
   const version = (await sha256Hex(SCRIPT + STYLE + content.source)).slice(0, 16)
   const body = await document(
@@ -139,14 +139,21 @@ const caller = (view: ShareView) => view.contact && (view.contact.name || 'the m
 
 function callButton(view: ShareView): Html | null {
   if (!view.contact) return null
-  return html`<a class="button" href="${telHref(view.contact.phone)}">Call ${caller(view)}: ${view.contact.phone}</a>`
+  return html`<a class="button" href="${telHref(view.contact.phone)}"><span>Call ${caller(view)}: <span class="tel">${view.contact.phone}</span></span></a>`
 }
 
-function preview(editor: string): Html {
-  return html`<header class="preview">Preview. Only you can see this. <a href="${editor}">Back to editing</a></header>`
+function previewBar({ editor, alarm }: NonNullable<SharePageOptions['preview']>): Html {
+  return html`<header class="preview">Preview. Only you can see this. <a href="${editor}">Back to editing</a>${
+    alarm === 'left out' && html`<br>The alarm is left out, as on most links. <a href="${editor}/preview?alarm=1">Show it</a>`
+  }${alarm === 'shown' && html`<br>This is a link that includes the alarm. <a href="${editor}/preview">Leave it out</a>`}</header>`
 }
 
-/** The first screen is the emergency view: the shutoffs, before anything else. */
+/**
+ * The first screen is the emergency view: the shutoffs, before anything else.
+ * They come first in the page too, so they show even if the rest never arrives.
+ * What the page has to say about itself sits between its two halves, because
+ * "this map has changed" has to show on a place as well.
+ */
 function home(view: ShareView): Html {
   return html`<div class="home" id="home">
 <p class="name">${view.name}</p>
@@ -155,7 +162,9 @@ function home(view: ShareView): Html {
     if (state === 'mapped') return places.map((place) => html`<li>${sign(place)}</li>`)
     return html`<li>${unmapped(kind, state, view)}</li>`
   })}</ul>
+</div>
 <p class="status" id="status" role="status"><noscript>Keep this page open. It can’t be saved on this phone.</noscript></p>
+<div class="home">
 ${view.others.length > 0 && html`<h2>Other places</h2>
 <ul>${view.others.map((place) => html`<li><a class="row" href="#${place.key}"><b>${place.label}</b>${place.where}</a></li>`)}</ul>`}
 ${callButton(view)}
@@ -195,13 +204,14 @@ function route(place: SharePlace, view: ShareView, photos: string): Html {
   }</div>
 ${safety.before.length > 0 && html`<div class="safety">${safety.before.map((line) => html`<p>${line}</p>`)}</div>`}
 ${count > 0
-    ? html`<p class="count">${count === 1 ? 'One step' : `${count} steps`} from the front door</p>
+    ? html`<p class="count">Follow ${count === 1 ? 'this step' : `these ${count} steps`} from the front door</p>
 <ol class="steps">${steps.map((step, i) => stepItem(step, i, place, photos))}</ol>`
     : html`<p class="count">There are no directions from the front door yet.${plan && ' Use the floor plan below.'}</p>`}
 ${(notes.length > 0 || safety.there.length > 0) && html`<div class="part"><h2>What to do</h2>
 ${notes.length > 0 && html`<ul class="notes">${notes.map((line) => html`<li>${line}</li>`)}</ul>`}
 ${safety.there.length > 0 && html`<div class="there">${safety.there.map((line) => html`<p>${line}</p>`)}</div>`}</div>`}
 ${plan && html`<div class="part plan" id="${key}-plan"><h2>Can’t find it? Floor plan: ${plan.floor}</h2>
+<p class="count">The white dot at the foot of the flag is the exact spot.</p>
 ${photoBox(plan.photo, photos, `Floor plan, ${plan.floor}, with ${label} marked`, planted(plan.photo, plan.at, kind))}</div>`}
 ${callButton(view)}
 <a class="button" href="#home">All places</a>
@@ -210,9 +220,9 @@ ${callButton(view)}
 
 function stepItem(step: ShareStep, index: number, place: SharePlace, photos: string): Html {
   const last = index === place.steps.length - 1
-  const words = step.text || (last ? 'Here it is.' : 'Go to the spot in this photo.')
+  const words = step.text || (last ? 'Here it is.' : step.mark ? 'Go to the circled spot.' : 'Go on until you see this.')
   return html`<li${last && html` id="${place.key}-there"`} class="${step.photo ? 'step' : 'alone'}">
-${last && html`<p class="arrived">You are here: ${place.label}</p>`}
+${last && html`<p class="arrived">This is it: ${place.label}</p>`}
 <p class="do"><span>${index + 1}</span>${words}</p>
 ${step.photo && photoBox(step.photo, photos, `Photo for step ${index + 1}${step.mark ? ', with the spot circled' : ''}`, step.mark && ring(step.photo, step.mark))}
 </li>`

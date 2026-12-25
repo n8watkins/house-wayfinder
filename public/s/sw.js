@@ -21,10 +21,11 @@ self.addEventListener('fetch', (event) => {
   const link = event.request.mode === 'navigate' && url.origin === self.location.origin && LINK.exec(url.pathname)
   if (!link) return
   const name = cacheName(link[1])
-  const network = name.then((n) => fromNetwork(url.pathname, n))
+  const saved = name.then(savedPage)
+  const network = Promise.all([name, saved]).then(([n, copy]) => fromNetwork(url.pathname, n, copy !== null))
   /* Keeps going after the saved copy is on screen, so that copy is refreshed or removed. */
   event.waitUntil(network.catch(() => {}).then(sweep))
-  event.respondWith(name.then((n) => answer(n, network)))
+  event.respondWith(saved.then((copy) => (copy ? quickest(copy, network) : network.then((got) => got.response, noSignal))))
 })
 
 /* Named after a hash of the link, so the link itself can't be read out of storage. */
@@ -35,15 +36,20 @@ async function cacheName(token) {
 
 /* Our server marks its pages. A Wi-Fi sign-in page or an error page on the way
    to us has no mark, so it can neither replace a saved map nor remove one. */
-async function fromNetwork(path, name) {
-  const response = await fetch(path, {
-    cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(SLOWEST),
-  })
+async function fromNetwork(path, name, hasCopy) {
+  const stop = new AbortController() // AbortSignal.timeout is missing before iOS 16
+  const timer = setTimeout(() => stop.abort(), SLOWEST)
+  const response = await fetch(path, { cache: 'no-store', credentials: 'same-origin', redirect: 'manual', signal: stop.signal })
   if (response.headers.get('X-Wayfinder-Link') === 'ended') {
     await caches.delete(name).catch(() => {})
     return { response, ours: true }
   }
   if (response.status !== 200 || response.headers.get('X-Wayfinder') !== '1') return { response, ours: false }
+  /* Nothing to fall back on: show the page while it arrives, however slowly. */
+  if (!hasCopy) {
+    clearTimeout(timer)
+    return { response, ours: true }
+  }
   /* The whole page first, so a download that stalls counts as slow. */
   const body = await response.blob()
   const headers = new Headers(response.headers)
@@ -68,9 +74,7 @@ async function savedPage(name) {
 
 const isCurrent = (page) => Date.now() < Number(page.headers.get('X-Wayfinder-Offline-Until'))
 
-async function answer(name, network) {
-  const saved = await savedPage(name)
-  if (!saved) return network.then((got) => got.response, noSignal)
+function quickest(saved, network) {
   const slow = new Promise((resolve) => setTimeout(resolve, QUICK, saved))
   return Promise.race([network.then((got) => (got.ours ? got.response : saved), () => saved), slow])
 }

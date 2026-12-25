@@ -29,7 +29,7 @@ h1:focus { outline: none; }
 
 /* A shutoff is a sign: solid colour, a line just inside the edge, one icon. */
 .sign {
-  position: relative; display: flex; align-items: center; gap: .875rem;
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .875rem;
   min-height: 6.25rem; padding: .875rem 1.125rem; border-radius: 1rem;
   background: var(--sign); color: var(--ink); text-decoration: none;
 }
@@ -37,13 +37,15 @@ h1:focus { outline: none; }
   content: ""; position: absolute; top: .25rem; right: .25rem; bottom: .25rem; left: .25rem;
   border: 2px solid currentColor; border-radius: .75rem; pointer-events: none;
 }
+/* Beside the icon while there is room for whole words, and below it in very large type. */
+.sign > span, .unmapped > span { flex: 1 1 8rem; min-width: 0; }
 .sign b, .row b { display: block; font-weight: 800; line-height: 1.12; }
 .sign b { font-size: min(1.75rem, 11vw); }
 span.where, span.warn { display: block; }
 .sign .where { font-size: 1.125rem; line-height: 1.25; margin-top: .25rem; }
 .sign .warn { font-size: 1rem; line-height: 1.25; font-weight: 700; margin-top: .375rem; }
 .unmapped {
-  display: flex; align-items: center; gap: .875rem; min-height: 4.5rem; padding: .625rem 1.125rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: .875rem; min-height: 4.5rem; padding: .625rem 1.125rem;
   border: 2px dashed #000; border-radius: 1rem; text-decoration: none; font-size: 1.125rem; line-height: 1.25;
 }
 .unmapped b { display: block; font-size: 1.375rem; line-height: 1.15; }
@@ -54,12 +56,18 @@ span.where, span.warn { display: block; }
 .row b { font-size: 1.25rem; font-weight: 700; margin-bottom: .125rem; }
 .status { min-height: 2.75rem; padding: .625rem 0; font-size: 1rem; }
 .status button { font: inherit; font-weight: 700; padding: .5rem 0; border: 0; background: none; color: inherit; text-decoration: underline; }
+/* The map changed while somebody may be following the old one: this stays in view wherever they are. */
+.status.changed { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; padding: .75rem 1rem; background: #000; color: #fff; font-size: 1.125rem; font-weight: 700; }
+.status.changed button { display: block; min-height: 3rem; }
+.status.changed ~ * { margin-bottom: 7rem; }
 
 /* One place: the same sign, then the way there. */
-.route, .route:target ~ .home { display: none; }
+.route { display: none; }
 .route:target { display: block; }
 .route:has(:target) { display: block; }
-.route:has(:target) ~ .home { display: none; }
+main:has(.route:target, .route :target) :is(.home, .status:not(.changed, .old)) { display: none; }
+/* For browsers without :has, the script says so. */
+.at-place .home, .at-place .status:not(.changed):not(.old) { display: none; }
 .bar {
   position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
   margin: 0 -1rem; padding: 0 1rem; background: #fff; border-bottom: 2px solid #000;
@@ -68,7 +76,7 @@ span.where, span.warn { display: block; }
 .bar a:last-child:not(:first-child) { text-align: right; }
 @media (max-height: 30em) { .bar { position: static; } }
 .route .sign { margin: .75rem 0; padding: 1rem 1.125rem; }
-.route .sign div { flex: 1 1 9rem; min-width: 0; }
+.route .sign div { flex: 1 1 8rem; min-width: 0; }
 .route h1 { font-size: 1.625rem; line-height: 1.12; font-weight: 800; }
 .thumb { position: relative; z-index: 1; flex: none; width: 5.5rem; height: 5.5rem; border: 3px solid var(--ink); border-radius: .5rem; overflow: hidden; background: #e6e8ec; }
 .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -102,6 +110,7 @@ span.where, span.warn { display: block; }
   border: 3px solid #000; border-radius: .75rem; font-size: 1.25rem; font-weight: 800; line-height: 1.2; text-align: center; text-decoration: none;
   width: 100%; background: #fff; color: #000; font-family: inherit;
 }
+.tel { display: inline-block; }
 .foot { font-size: 1.0625rem; padding-top: 1.25rem; }
 .foot button { display: block; font: inherit; min-height: 3rem; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; }
 [hidden] { display: none !important; }
