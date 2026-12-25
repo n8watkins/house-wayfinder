@@ -36,8 +36,11 @@ describe('the code guard', () => {
     ['It is 1987. That is the gate code.', 'That is the gate code.'],
     ['Let yourself in with 4821. The door locks behind you.', 'The door locks behind you.'],
     ['Go round the back.\n4821 opens it.\nPush hard.', 'Go round the back.\nPush hard.'],
-    ['Code is 4.8.2.1', ''],
-    ['Code is 48.21', ''],
+    ['Take the 3rd door. Code 4821.', 'Take the 3rd door.'],
+    ['Garage, back wall, left of the door, 1450', 'Garage, back wall, left of the door'],
+    ['Code is 4.8.2.1', 'Code is'],
+    ['Code is 48.21', 'Code is'],
+    ['The code is four eight two one', ''],
     ['The wifi password. It is sunshine.', 'The wifi password.'],
   ])('keeps no part of a code from “%s”', (text, kept) => {
     expect(findCode(text, WATER)).not.toBeNull()
