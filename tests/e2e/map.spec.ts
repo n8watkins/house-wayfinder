@@ -445,7 +445,7 @@ test('the list of photos to delete offers only that', async ({ signedIn: page, m
   const tray = page.getByRole('dialog')
   await expect(tray.getByLabel('Add photos')).toHaveCount(0)
   const total = (await manager.read(home)).photos.length
-  await tray.getByRole('button', { name: new RegExp(`^Photo ${total} of`) }).click()
+  await tray.getByRole('button', { name: /^Photo \d+ of/, disabled: false }).click() // the only one that no place uses
   await tray.getByRole('button', { name: 'Delete 1 photo' }).click()
   await expect(page.getByText(`${total - 1} photos so far.`)).toBeVisible()
   expect((await manager.read(home)).photos).toHaveLength(total - 1)
