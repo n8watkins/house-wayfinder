@@ -138,6 +138,27 @@ test.describe('with bad signal', () => {
     await expectPhotosDrawn(page, 'water')
   })
 
+  test('asks for three photos at a time, and for the large ones last', async ({ page, manager }) => {
+    const { url } = await manager.link(await manager.exampleHome())
+    let now = 0
+    let most = 0
+    const asked: string[] = []
+    await page.route('**/p/**', async (route) => {
+      asked.push(route.request().url())
+      most = Math.max(most, ++now)
+      await new Promise((done) => setTimeout(done, 60))
+      now--
+      await route.continue()
+    })
+    await page.goto(url!)
+    await expect(page.locator('#status')).toContainText(SAVED)
+    // More at once would only share one bar of signal between photos that are needed and ones that aren't yet.
+    expect(most).toBe(3)
+    const needed = await page.evaluate(() => Number(document.body.dataset.needed))
+    const tasks = await page.evaluate(() => JSON.parse(document.body.dataset.save!) as string[])
+    expect(asked.slice(0, needed).map((one) => one.split('/p/')[1]!.replace('.jpg', '')).sort()).toEqual(tasks.slice(0, needed).sort())
+  })
+
   test('a place says when its photos have come, so nobody walks in without them', async ({ page, manager }) => {
     await page.clock.install()
     const { url } = await manager.link(await manager.exampleHome())
