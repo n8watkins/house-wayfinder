@@ -69,5 +69,6 @@ Change one with `npx wrangler secret put MANAGER_EMAILS`, which asks for the new
 
 - Links hold the address of the site (`PUBLIC_URL`). Moving to another domain breaks every link already sent.
 - `npx wrangler tail` shows what the Worker logs: what happened and error codes, never links, email addresses or anything typed.
+- A sign-in code that never arrives shows up there as `sign_in.email_failed`, with the reason. Nobody is told on the page, because that would show who may sign in.
 - D1 can go back to any minute of the last 30 days: `npx wrangler d1 time-travel info house-wayfinder --timestamp=<time>`, then `restore`. Deleted photos can't be brought back.
 - If the address answers `error code: 1042` right after a deploy, run `npx wrangler triggers deploy`.
