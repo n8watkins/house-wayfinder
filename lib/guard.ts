@@ -34,11 +34,13 @@ const DIGIT_WORD = `(?:${Object.keys(DIGIT_WORDS).join('|')})`
 const SPELLED_OUT = new RegExp(`\\b${DIGIT_WORD}(?:[\\s,-]+${DIGIT_WORD}){2,}\\b`, 'g')
 
 const CODE_WORD = String.raw`\b(?:pass ?(?:codes?|words?|phrases?)|\w*codes?|combo\w*|combinations?|pins?|pwd|pw)\b`
-const PASSWORD_WORD = String.raw`\b(?:pass ?(?:code|word|phrase)|(?:safe|code|secret) ?word|pwd|pw|(?:wi-?fi|network|internet) (?:pass|key))\b`
+const PASSWORD_WORD = String.raw`\b(?:pass ?(?:code|word|phrase)|(?:safe|code|secret|magic) ?word|pwd|pw|pass(?= ?[:=])|(?:wi-?fi|network|internet) (?:pass|key))\b`
 /** Things a code opens. A "gate valve" is plumbing, and "safe to close" isn't a safe. */
 const LOCKED_THING = String.raw`\b(?:alarm|key ?pad|key ?box|lock ?box(?:es)?|gate(?! valve)|garage|door|padlock|dead ?bolt|locks?|(?<!not |is |it's )safe(?! to| for)|wi-?fi|wireless|ssid|opener|entry|entrance|security|(?:dis)?arm|unlocks?|intercom)\b`
 /** Things with a dial, or with three wheels. */
 const DIAL_LOCK = String.raw`\b(?:padlock|combo\w*|combinations?|lock ?box|key ?box|(?<!not |is |it's )safe(?! to| for)|locks?)\b`
+/** The way a dial is turned. */
+const WAY = '(?:left|right|clockwise|counterclockwise|cw|ccw|l|r)'
 /** Places that are a lock themselves: any number typed there is suspect. */
 const LOCKED_PLACE = /^alarm\b|\b(?:key ?pad|key ?box|lock ?box|padlock|gate(?! valve)|door|locks?|safe|intercom|entry|entrance)\b/
 /** 3 to 10 digits, however they are spaced: 4821, 4 8 2 1, 48-21, "4 then 8 then 2" */
@@ -51,7 +53,7 @@ const ANY_LONG_NUMBER = new RegExp(`(${NUMBER_4_TO_8})`)
 /** Four digits or more with gaps between them: "4-8-2-1", "48 21", "4, 8, 2, 1" */
 const SPACED_NUMBER = /(?<![\w.,/$-]|\d[ ,.-]{1,2})(?:\d(?:(?:, ?|[ .-])\d){3,7}|\d\d[ -]\d\d)(?![\w/-]|[ ,.]{1,2}\d)/g
 /** After "password is": words that start an explanation, not a password. */
-const NOT_A_PASSWORD = String.raw`(?!(?:ask|call|text|on|in|with|from|written|not|by|the|posted|kept|available|(?:un)?changed?|never|always|taped|printed|under|at|behind|inside|same|held|given|gives|sent|unknown|different|needed|required|private|secret|first|your|a|an|and|or|to|for|will|is|was|please|see|locked|no|none|here|there|today|tomorrow|now|yet|again|later|soon|only|too|either|card|sticker)\b)`
+const NOT_A_PASSWORD = String.raw`(?!(?:ask|call|text|on|in|with|from|written|not|by|the|posted|kept|available|(?:un)?changed?|never|always|taped|printed|under|at|behind|inside|same|held|given|gives|sent|unknown|different|needed|required|private|secret|first|your|a|an|and|or|to|for|will|is|was|please|see|locked|no|none|here|there|today|tomorrow|now|yet|again|later|soon|only|too|either|card|sticker|protected|reset|expire[ds]|works|manager|by|via)\b)`
 
 /** Numbers that say what they are. */
 const HARMLESS: RegExp[] = [
@@ -62,10 +64,11 @@ const HARMLESS: RegExp[] = [
   // Codes that open nothing: error code 4821, paint code, zip code, "it shows code 126"
   /\b(?:zip|postal|error|fault|trouble|paint|colou?r|part|product|qr|bar) ?codes?\b(?: is|:)?(?: [a-z]*\d[\w-]*)?|\barea codes? \d{3}\b/g,
   /\b(?:building|electrical|plumbing|fire) codes? (?:19|20)\d\d\b|\b(?:shows?|displays?|flash(?:es)?|blinks?|reads?|says?)(?: the| a)? codes? [a-z]?\d{1,3}\b/g,
-  // Named numbers: breaker 14, meter 0045123, model HX4821, filter size 16 25 1. "Gate by the meter: 4821" is the gate's.
+  // Named numbers: breaker 14, meter 0045123, model HX4821, filter size 16 25 1. "Gate by the meter: 4821" is the gate's,
+  // and a number on a line of its own belongs to the line before only if that ends in "meter number".
   new RegExp(
     String.raw`\b(?:breakers?|circuits?|meter|model|serial|s\/n|filter|tag|part|page|photo|step|figure|item|sku|permit|policy|account|route|highway|hwy|version|size)` +
-      String.raw`(?: (?:no\.?|number|id|reads?))*(?:(?<!(?:${CODE_WORD}|\b(?:gate|door|\w*lock(?:ed|box)?|key ?(?:pad|box))\b)[^\d.!?]{0,60})(?: is\b|:))?[\s#]*(?:[a-z]{0,6}-)?[a-z]{0,6}\d[\w-]*(?:(?: |,| and| or| to| &| x|-)+\d+\b)*`,
+      String.raw`(?:(?: (?:no\.?|number|id|reads?))+\n?)?(?:(?<!(?:${CODE_WORD}|\b(?:gate|door|\w*lock(?:ed|box)?|key ?(?:pad|box))\b)[^\d.!?]{0,60})(?: is\b|:))?[ #]*(?:[a-z]{0,6}-)?[a-z]{0,6}\d[\w-]*(?:(?: |,| and| or| to| &| x|-)+\d+\b)*`,
     'g'
   ),
   // The number comes straight after these: unit 1204, room 204, key 1042, house number 1420, marked 1420, job 20418
@@ -95,8 +98,9 @@ const HARMLESS_ABOUT: [about: RegExp, pattern: RegExp][] = [
 
 /** What a code is, said without its digits. Read before harmless numbers are blanked out. */
 const IN_WORDS: [name: string, pattern: RegExp][] = [
-  // "The last four of our phone", "lockbox: first 4 digits of my cell"
+  // "The last four of our phone", "lockbox: first 4 digits of my cell", "my phone number, last four"
   ['last-digits', /\b((?:last|first) (?:[3-6]|three|four|five|six)(?: digits?| numbers?)? (?:of|in|from)\b[^\n.]{0,30}?\b(?:phone|cell|mobile|number|zip)\b)/],
+  ['digits-last', /\b(?:phone|cell|mobile|number|zip)[ ,:(-]{1,3}((?:last|first) (?:[3-6]|three|four|five|six)\b)/],
   // "The code is the house number", "same code as the year it was built", "code is all zeros"
   [
     'same-as',
@@ -106,7 +110,18 @@ const IN_WORDS: [name: string, pattern: RegExp][] = [
   ],
   // "Code for apartment 4821". "Ask Dana for the code to unit 1204" is about the unit.
   ['code-for-number', new RegExp(String.raw`(?:^|[.!?:;\n]) ?(?:the )?(?:\w+ )?${CODE_WORD} (?:for|to) (?:the )?(?:unit|suite|apartment|apt|lot|building) (\d{3,6})(?=\s*(?:[.;\n]|$))`)],
-  ['house-number', /\b(?:opens? with|use|type|punch|enter|put)(?: in)? ((?:the |our )?(?:house|street) number)\b/],
+  // "Opens with the house number", "lockbox: house number". "The gate is the house number 1420" tells which gate it is.
+  ['house-number', /\b(?:opens? with|use|type|punch|enter|put|same as)(?: in)? ((?:the |our )?(?:house|street) number)\b/],
+  ['number-of-the-house', /\b((?:house|street) number) (?:opens|unlocks|turns (?:it|the alarm) off|to get in)\b/],
+  [
+    'is-house-number',
+    /\b(?:(?:key ?pad|key ?box|lock ?box|padlock)(?: is|:)|(?:gate|garage|door|alarm) is) ?((?:the |our |my )?(?:house|street) number)\b(?!(?: is)? ?#?\d)/,
+  ],
+  // "Lockbox on the gas meter 4821": the number of a meter would be "meter 4821", without "the".
+  [
+    'box-on-a-thing',
+    /\b(?:lock ?box|key ?(?:box|pad|safe)|padlock)\b[^\d.!?]{0,40}?\b(?:the|our|my|a) (?:\w+ ){0,2}?(?:meter|breakers?|circuits?|filter|valve|pole|hydrant|mailbox|hook|space|step)[\s,]+#?(\d{4,8})\b/,
+  ],
   ['dial-slashes', new RegExp(String.raw`${DIAL_LOCK}(?: is|:| to)? (\d{1,2}/\d{1,2}/\d{1,2})\b`)],
   // "Password for the alarm company is Rosebud", "safe word: Rosebud", "wifi pass: sunshine"
   ['password', new RegExp(String.raw`${PASSWORD_WORD}(?: (?:for|to|with|at|on)(?: \w+){1,4}?)?(?: (?:is|are)|\s*[:=]| -)\s*"?${NOT_A_PASSWORD}([^\s"]{3,})`)],
@@ -114,11 +129,12 @@ const IN_WORDS: [name: string, pattern: RegExp][] = [
   ['word-then-password', new RegExp(String.raw`\b(?!(?:this|that|what|here|where|which|dana)\b)([a-z]\w{3,}) is (?:the|our|my) ${PASSWORD_WORD}(?=\s*(?:[.,;\n]|$))`)],
   // "They ask for the password. It is Rosebud."
   ['password-after', new RegExp(String.raw`${PASSWORD_WORD}[^\n"]{0,12}[.,;] (?:it is|it's|that is|that's) "?${NOT_A_PASSWORD}([^\s"]{3,})`)],
-  // "Alarm password Rosebud", "wifi Juniper, password sunshine", "the code word Rosebud"
+  // "Password Rosebud", "alarm password Rosebud", "wifi Juniper, password sunshine", "the code word Rosebud", "verbal code is Rosebud"
   [
     'password-last',
     new RegExp(
-      String.raw`(?:\b(?:alarm|wi-?fi|internet|network|guest|verbal|spoken|security|monitoring)\b[^\n.]{0,25}?\b(?:pass(?: ?word)?|pw|key)|\b(?:safe|code|secret) ?word),? "?` +
+      String.raw`(?:\b(?:alarm|adt|wi-?fi|internet|network|guest|verbal|spoken|security|monitoring)\b[^\n.]{0,25}?\b(?:pass(?: ?(?:word|code))?|pw|key)` +
+        String.raw`|(?:^|[.;\n] ?)(?:the |our )?pass ?(?:word|code)|\b(?:safe|code|secret|magic) ?word|\bverbal code(?: is|:)?|\bwi-?fi code),? "?` +
         String.raw`${NOT_A_PASSWORD}([^\s".,;]{3,})"?(?=\s*(?:[.,;\n]|$))`
     ),
   ],
@@ -141,7 +157,10 @@ const RULES: [name: string, pattern: RegExp][] = [
   ['number-then-place', new RegExp(`(${NUMBER_4_TO_8})[^\\d]{0,40}?${LOCKED_THING}`)],
   ['dial', new RegExp(String.raw`(?:${DIAL_LOCK}|${CODE_WORD}|\bgate\b(?! valve))[^\n]{0,40}?(?<!\d)(\d{1,2}(?:\s*[-, ]\s*\d{1,2}){2})(?!\d)`)],
   ['three-digits', new RegExp(String.raw`${DIAL_LOCK}[^\d.!?]{0,25}(\d{3})(?!\d)`)],
-  ['left-right', /((?:\b(?:left|right|clockwise|counterclockwise|cw|ccw|l|r)\W*(?:to )?\d{1,2}\b\W*(?:then |and )?){3})/],
+  // "Right 42, left 10, right 33", and the other way round, where "2 left, 1 right, 3 left" can also be doors
+  ['left-right', new RegExp(String.raw`((?:\b${WAY}\W*(?:to )?\d{1,2}\b\W*(?:then |and )?){3})`)],
+  ['number-left-right', new RegExp(String.raw`((?:\b\d\d\W*(?:to the )?${WAY}\b\W*(?:then |and )?){3})`)],
+  ['dial-left-right', new RegExp(String.raw`(?:${DIAL_LOCK}|${CODE_WORD})[^\d\n]{0,40}((?:\b\d{1,2}\W*(?:to the )?${WAY}\b\W*(?:then |and )?){3})`)],
 ]
 
 /** Codes made of letters show only by their capitals: "Lockbox code is HOME", "Lockbox: SOLD", "if they call, say Porchlight". */
@@ -169,7 +188,10 @@ function lower(tidied: string): string {
   return tidied
     .toLowerCase()
     .replace(SPELLED_OUT, (words) => words.split(/[\s,-]+/).map((word) => DIGIT_WORDS[word]).join(''))
-    .replace(/(code|pin|combo|gate|door|lock|box|pad)(?=\d{3})/g, '$1 ')
+    // Sets a number apart from what it is glued to: "doorcode4821", "garage-4821", "side gate -4821", "4821-off".
+    .replace(/(code|pin|combo|gate|door|lock|box|pad|garage|alarm|shed|\b(?:front|back|side|off|arm|disarm))-?(?=\d{3})/g, '$1 ')
+    .replace(/(^|[\s:,;(])-(?=\d{4,8}\b)/g, '$1')
+    .replace(/(?<![\w-])(\d{4,8})-(?=\s|$|(?:front|back|side|garage|gate|door|shed|lock|key|off|arm|disarm|alarm)\b)/g, '$1 ')
 }
 
 /** The text without the numbers that say what they are. */
@@ -225,7 +247,8 @@ export function findCode(text: string, about = ''): GuardHit | null {
  * What can still be saved of a text that was refused: its sentences, except the
  * ones with a number that nothing explains. That number is likely the code, and
  * "It is 4821." says so only together with the sentence next to it. When no
- * sentence is left, the words before the first number are.
+ * sentence is left, the words before the first number are, but not the word
+ * that ends in it: "Sunflower2024" is a password without its year, too.
  */
 export function withoutCode(text: string, about = ''): string {
   const place = lower(tidy(about))
@@ -233,7 +256,7 @@ export function withoutCode(text: string, about = ''): string {
   for (const sentence of text.match(/[^.!?\n]+[.!?\n]*\s*/g) ?? []) {
     if (!/\d/.test(unexplained(lower(tidy(sentence)), place)) && !findCode(kept + sentence, about)) kept += sentence
   }
-  const [start = ''] = tidy(text).split(/\d/)
+  const [start = ''] = tidy(text).split(/\S*\d/)
   return kept.trim() || (start !== tidy(text) && !findCode(start, about) ? start.replace(/[\s,;:("#*-]+$/, '') : '')
 }
 

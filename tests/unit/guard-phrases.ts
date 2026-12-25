@@ -78,6 +78,13 @@ export const CODES: Phrases = {
     '1 2 3 4 opens it', '482 gets you in', 'It is 48 21', 'Front 73 91, back 44 12', '73 91 is the', 'Garage: 4, 8, 2, 1', 'Garage 4,8,2,1',
     'The lock is 2-4 together, then 3', 'Code for apartment 4821', 'Door code for the apartment 4821', 'Breaker 14\n4821 opens the gate',
     'Meter 0045123\n4821 side door', 'Zone 4\n4821', 'Verbal password Rosebud', 'Lockbox: SOLD', 'Fob or 0917', 'lock box - 0917', 'Combo is 917', 'Use code 0917 to open box on wall', 'Master code: 0917. User code: 7734.',
+    'Side gate -4821', 'Side gate—4821', 'Garage-4821', '4821-garage', '4821- side gate', 'Keypad -4821',
+    'Gate codes\n-4821', 'Lockbox on the gas meter\n4821', 'Lockbox on the gas meter 4821', 'Lockbox by the meter 0917',
+    'Key box by the mailbox 4821', 'Keypad next to the breaker\n4821', 'Go past the meter\n4821',
+    'Combo is 42 right, 10 left, 33 right', 'Padlock 42R 10L 33R', '42 right, 10 left, 33 right',
+    'Lockbox is the house number', 'Garage is the house number', 'Lockbox: house number',
+    'Keypad is the house number then #', 'Same as the house number', 'The house number opens it',
+    'Lockbox is my phone number, last four', 'Password sunshine', 'Pass: sunshine', 'Wifi code sunshine',
   ],
   'Alarm Security alarm keypad': [
     '4821 to turn it off', 'Enter "4821" to turn it off', '"4821" turns it off', 'It beeps when you open the closet.\n4821',
@@ -94,6 +101,8 @@ export const CODES: Phrases = {
     'Off code 0917', '0917 + OFF', 'Enter 0917 within 45 seconds', 'Code is Dana’s birthday', 'Password is bluebird',
     'Tell the operator bluebird is the password', 'Verbal passcode: bluebird', 'Default code 1 2 3 4', 'Duress code 9999, do not use',
     'Press 0 9 1 7', 'code 1987', '1987', 'It takes 1 9 8 7',
+    'Alarm-4821', 'Disarm -4821', '4821-OFF', 'Password Rosebud', 'ADT password Rosebud', 'Verbal code Rosebud',
+    'Verbal code is Rosebud', 'Magic word: Rosebud', 'Our street number turns it off',
   ],
   'Something else Side gate lockbox': [
     'Try 48 21 first',
@@ -123,6 +132,7 @@ export const CODES: Phrases = {
     'The green one, under the porch. Keypad is above the handle, on the left. 4821.', '4821 to get in', 'Green door, 7394', 'Side door. 7394.',
     'Use the keypad, 7394', 'Front door is locked. Lockbox on the left, 7394', 'Side door, code 0917', 'Keypad on the front door, 0917',
     'Lockbox on the rail 0917', 'Door is locked, 0917 lets you in',
+    'Green side door -4821', 'Lockbox-4821',
   ],
   'home name': [
     'Juniper House (code 4821)', 'Juniper House, gate 0917', '0917',
@@ -130,6 +140,7 @@ export const CODES: Phrases = {
   'a name': [
     'Shed (4821)', 'Shed 4821', 'Utility room 4821', 'Side gate 4821', 'Sam, plumber, 4821', 'Sam (gave him 4821)', 'Sam, gate code 4821',
     'Sam plumber, gave him 7394', 'Shed (0917)', 'Side gate 0917', 'Sam, told him 0917', 'Plumber gate 0917',
+    'Sam -4821',
   ],
   'Gas Gas shutoff': [
     'Gate to the gas meter: 7394', 'Behind the locked gate (7394)', 'Gate padlock 9-17-33', 'Gate: 0917',
@@ -244,6 +255,11 @@ export const ORDINARY: Phrases = {
     'The switch for the light is 4 ft inside the door on the right', 'Then call me and I will text you the door code',
     'You need the code for this door. Call Dana: 505-555-0148.', 'Dana will meet you at the gate at 9:30', 'Keys are with Dana, 505 555 0148',
     'The well pump is 230 V, breaker 9 & 11',
+    'Keypad model 6160', 'Key box by mailbox 1420', '1200-gallon tank by the gate', 'Model 4821-B',
+    'Navien-2404 water heater', 'Meter number\n00452318', 'The gate is the house number 1420',
+    'Lockbox is under the house number', 'Password protected', 'Verbal code by phone', 'The password changes monthly',
+    'Wifi code is on the router', 'The wifi modem / router is above it', 'Built 1990-2015', 'Pump: 12 left, 10 right',
+    '2 left, 1 right, 3 left', 'The phone number is on the wall, first four lines', 'Meter 45123-7',
   ],
   'Alarm Security alarm keypad': [
     'Zone 4 is the hall. Beeps for 30 seconds.', 'Left of the front door, about 5 ft up', 'Inside the coat closet, chest height',

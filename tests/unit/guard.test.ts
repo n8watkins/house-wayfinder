@@ -42,6 +42,8 @@ describe('the code guard', () => {
     ['Code is 48.21', 'Code is'],
     ['The code is four eight two one', ''],
     ['The wifi password. It is sunshine.', 'The wifi password.'],
+    ['Wifi JuniperGuest, porchlight22', 'Wifi JuniperGuest'],
+    ['Wifi: Sunflower2024', 'Wifi'],
   ])('keeps no part of a code from “%s”', (text, kept) => {
     expect(findCode(text, WATER)).not.toBeNull()
     expect(withoutCode(text, WATER)).toBe(kept)
@@ -50,7 +52,8 @@ describe('the code guard', () => {
   it('answers quickly whatever is typed', () => {
     const awkward = [
       '1 ', 'door ', 'code ', 'one ', 'left 1 ', 'enter a ', '4821 then ', 'wifi / ', 'password is ', 'password for a ', 'a', 'model a', 'meter is ',
-      '1-', 'x1', '1.', '1 and 1 ', "dana's ", '12-14 ', 'wifi: a/', '\n', '1\n', 'last four of ', 'code the ', '9', 'say A',
+      '1-', 'x1', '1.', '1 and 1 ', "dana's ", '12-14 ', 'wifi: a/', '\n', '1\n', 'last four of ', 'code the ', '9', 'say A', 'lockbox on the ',
+      'lockbox by the meter ', '12 left ', '-4821-', 'pass: ', 'phone, last ',
     ]
     for (const about of [WATER, 'Electrical Electrical panel', 'Alarm Security alarm keypad']) {
       for (const piece of awkward) {
