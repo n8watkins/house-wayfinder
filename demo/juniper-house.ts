@@ -25,7 +25,7 @@ function place(id: string, values: Omit<Place, 'id' | 'absent' | 'rev' | 'steps'
 
 /** The first part of every route to the lower level. */
 const DOWNSTAIRS = [
-  step('Go in. Take the second door on the right, the wooden one.', 'hall-stairs', at(0.545, 0.537)),
+  step('Go in. Pass the closet right beside you, then take the wooden door on the right.', 'hall-stairs', at(0.545, 0.537)),
   step('Go down the stairs. At the bottom, turn left.', 'stairs'),
   step('Walk to the end of the lower hall, into the utility room.', 'lower-hall', at(0.497, 0.505)),
 ]
@@ -54,10 +54,10 @@ export const JUNIPER_HOUSE: Property = {
       label: 'Water shutoff',
       where: 'Laundry room, low white cupboard left of the washer',
       steps: [
-        step('Go in. Walk down the hall to the third door on the right.', 'hall', at(0.594, 0.518)),
+        step('Go in. Walk down the hall, past the closet and the wooden door. Take the next door on the right.', 'hall', at(0.594, 0.518)),
         step('Go through that door, into the blue laundry room.', 'laundry-door', at(0.424, 0.548)),
-        step('Open the low white cupboard, left of the washer.', 'laundry', at(0.344, 0.578)),
-        step('Look for the red lever on the copper pipe.', 'valve', at(0.503, 0.481)),
+        step('Open the low white cupboard, left of the two machines.', 'laundry', at(0.344, 0.578)),
+        step('Look for the red lever on the thicker copper pipe.', 'valve', at(0.503, 0.481)),
       ],
       notes: 'Turn the red lever a quarter turn, until it sits across the pipe.\nIt shuts off the water to the whole house.',
       pin: { floorId: 'main', x: 0.75, y: 0.3801 },
@@ -82,9 +82,9 @@ export const JUNIPER_HOUSE: Property = {
       steps: [
         ...DOWNSTAIRS,
         step('The panel is straight ahead, on the far wall.', 'utility', at(0.507, 0.437)),
-        step('Open the grey door. The main switch is at the top.', 'panel', at(0.478, 0.273)),
+        step('This is the grey panel. Open its door if it is shut. The main switch is at the top.', 'panel', at(0.478, 0.273)),
       ],
-      notes: 'The main switch is the one on its own at the top. It turns off the whole house.\nThe list inside the door says what the others do.',
+      notes: 'The main switch is the one on its own at the top. Set it to OFF and the whole house is off.\nThe list inside the door says what the others do.',
       pin: { floorId: 'lower', x: 0.593, y: 0.0728 },
     }),
     place('hvac', {
@@ -104,7 +104,7 @@ export const JUNIPER_HOUSE: Property = {
       label: 'Security alarm keypad',
       where: 'Coat closet, first door on the right',
       steps: [
-        step('Go in. The coat closet is the first door on the right.', 'closet', at(0.53, 0.43)),
+        step('Go in. The coat closet is right beside you, the first door on the right.', 'closet', at(0.53, 0.43)),
         step('The keypad is on the back wall of the closet.', 'keypad', at(0.51, 0.49)),
       ],
       notes: 'Call Dana before you use it. The code is never written here.',
