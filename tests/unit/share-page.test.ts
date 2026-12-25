@@ -46,6 +46,17 @@ describe('what a link shows', () => {
     expect(photos.has('front')).toBe(true)
   })
 
+  it('explains how a valve turns only if the manager has not', async () => {
+    const water = (notes: string) => page(aHome({ places: [aPlace({ id: 'w', kind: 'water', where: 'Cellar', notes })] })).then(({ body }) => body)
+    expect(await water('It is behind the boxes.')).toContain('Round handle: turn it clockwise')
+    const explained = await water('Turn the red lever until it sits across the pipe.')
+    expect(explained).not.toContain('Round handle')
+    expect(explained).toContain('Then open a sink tap to check that the water has stopped.')
+    // What keeps people safe around gas always stays.
+    const { body } = await page(aHome({ places: [aPlace({ id: 'g', kind: 'gas', where: 'Outside', notes: 'Turn the lever.' })] }))
+    expect(body).toContain('Only the gas company or a qualified professional should turn gas back on.')
+  })
+
   it('serves only photos the page uses', () => {
     const home = aHome({ photos: ['used', 'spare'].map(aPhoto), places: [aPlace({ id: 'w', kind: 'water', steps: [aStep('used')] })] })
     expect([...sharedPhotoIds(buildShareView(home, { includeAlarm: true }))]).toEqual(['used'])

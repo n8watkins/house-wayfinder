@@ -29,8 +29,8 @@ export const SAFETY: Record<Kind, SafetyLines> = {
   water: {
     before: ['Water near outlets, cords or the electrical panel? Stay out of it and call the electric company.'],
     there: [
-      'Lever handle: turn it slowly until it sits across the pipe. Round handle: turn it clockwise until it stops.',
-      'Then open a sink tap to check that the water has stopped.',
+      'Lever handle: turn it until it sits across the pipe. Round handle: turn it clockwise until it stops.',
+      'Turn it slowly. Then open a sink tap to check that the water has stopped.',
     ],
   },
   gas: {
@@ -59,6 +59,12 @@ export const SAFETY: Record<Kind, SafetyLines> = {
     there: [],
   },
   other: { before: [], there: [] },
+}
+
+/** The lines at the place itself. How a water valve turns is left out once the manager has explained theirs. */
+export function linesThere(kind: Kind, notes: string[]): string[] {
+  const { there } = SAFETY[kind]
+  return kind === 'water' && /\b(lever|handle|wheel|knob|turn)/i.test(notes.join(' ')) ? there.slice(1) : there
 }
 
 /** On the gas button itself, so nobody starts a route while standing in gas. */

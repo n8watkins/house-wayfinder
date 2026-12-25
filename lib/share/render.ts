@@ -2,7 +2,7 @@ import { ICONS } from '../icons'
 import { KIND_INFO, KINDS, type Kind } from '../kinds'
 import { flagShape, ringShape } from '../marks'
 import type { Photo, Point } from '../model'
-import { GAS_BUTTON_LINE, SAFETY } from '../safety'
+import { GAS_BUTTON_LINE, linesThere, SAFETY } from '../safety'
 import { sha256Hex } from '../security/token'
 import { html, telHref, trusted, type Html } from './html'
 import MARKS from './marks.client.css?raw'
@@ -195,21 +195,22 @@ function unmapped(kind: Kind, state: 'missing' | 'absent', view: ShareView): Htm
 function route(place: SharePlace, view: ShareView, photos: string): Html {
   const { key, kind, label, steps, notes, plan } = place
   const target = steps.at(-1)
-  const safety = SAFETY[kind]
+  const { before } = SAFETY[kind]
+  const there = linesThere(kind, notes)
   const count = steps.length
   return html`<section class="route ${kind}" id="${key}" aria-labelledby="${key}-name">
 <nav class="bar"><a href="#home">← All places</a>${view.contact && html`<a href="${telHref(view.contact.phone)}">Stuck? Call ${caller(view)}</a>`}</nav>
 <div class="sign"><div><h1 id="${key}-name" tabindex="-1">${label}</h1>${place.where && html`<p class="where">${place.where}</p>`}</div>${
     target?.photo && html`<a class="thumb" href="#${key}-there" data-jump data-photo="${target.photo.id}" aria-label="Go to the photo of it"></a>`
   }</div>
-${safety.before.length > 0 && html`<div class="safety">${safety.before.map((line) => html`<p>${line}</p>`)}</div>`}
+${before.length > 0 && html`<div class="safety">${before.map((line) => html`<p>${line}</p>`)}</div>`}
 ${count > 0
     ? html`<p class="count">Follow ${count === 1 ? 'this step' : `these ${count} steps`} from the front door</p>
 <ol class="steps">${steps.map((step, i) => stepItem(step, i, place, photos))}</ol>`
     : html`<p class="count">There are no directions from the front door yet.${plan && ' Use the floor plan below.'}</p>`}
-${(notes.length > 0 || safety.there.length > 0) && html`<div class="part"><h2>What to do</h2>
+${(notes.length > 0 || there.length > 0) && html`<div class="part"><h2>What to do</h2>
 ${notes.length > 0 && html`<ul class="notes">${notes.map((line) => html`<li>${line}</li>`)}</ul>`}
-${safety.there.length > 0 && html`<div class="there">${safety.there.map((line) => html`<p>${line}</p>`)}</div>`}</div>`}
+${there.length > 0 && html`<div class="there">${there.map((line) => html`<p>${line}</p>`)}</div>`}</div>`}
 ${plan && html`<div class="part plan" id="${key}-plan"><h2>Can’t find it? Floor plan: ${plan.floor}</h2>
 <p class="count">The white dot is the exact spot.</p>
 ${photoBox(plan.photo, photos, `Floor plan, ${plan.floor}, with ${label} marked`, planted(plan.photo, plan.at, kind))}</div>`}
