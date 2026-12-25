@@ -55,6 +55,7 @@ export function PhotoTray({ title, hint, many, canAdd = true, isOff, onUse, onCl
   // and one photo added where one is wanted is that one.
   const wasEmpty = home.photos.length === 0
   const added = (ids: string[]) => {
+    if (!dialog.current) return // closed since: nobody is choosing here any more
     if (!many && ids.length === 1) return void choose(ids)
     if (wasEmpty || ids.length === 0) return
     if (many) setChosen((now) => [...new Set([...now, ...ids])].slice(0, many.max))

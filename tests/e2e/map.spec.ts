@@ -323,6 +323,96 @@ test('says how many photos were not ready when the page was closed', async ({ si
   await expect(later.getByText(new RegExp(`^${30 - missing} photos? (?:was|were) here already. The others were added.`))).toBeVisible()
 })
 
+test.describe('while a picture is being made ready, which takes a slow phone seconds,', () => {
+  /** Opening a picture waits for the returned function, which answers when both sizes of it are drawn. */
+  async function slowDown(page: Page): Promise<() => Promise<void>> {
+    await page.evaluate(() => {
+      const open = window.createImageBitmap as (...picture: unknown[]) => Promise<ImageBitmap>
+      window.createImageBitmap = async (...picture: unknown[]) => {
+        await new Promise((resolve) => window.addEventListener('go on', resolve, { once: true }))
+        return open(...picture)
+      }
+    })
+    return () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const draw = HTMLCanvasElement.prototype.toBlob
+            let left = 2
+            HTMLCanvasElement.prototype.toBlob = function (done, ...how) {
+              draw.call(this, (blob) => {
+                done(blob)
+                if (--left === 0) setTimeout(resolve)
+              }, ...how)
+            }
+            window.dispatchEvent(new Event('go on'))
+          })
+      )
+  }
+
+  test('words that arrive from another device stay', async ({ signedIn: page, manager }) => {
+    const home = await manager.exampleHome()
+    const id = await openPlace(page, manager, home)
+    const ready = await slowDown(page)
+    await page.getByRole('button', { name: 'Circle a spot on photo 2' }).click()
+    await page.getByRole('button', { name: 'Use another photo' }).first().click()
+    await page.getByRole('dialog').getByLabel('Add photos').setInputFiles(walk('valve'))
+    await expect(page.getByRole('dialog').getByText('Getting photo 1 of 1 ready')).toBeVisible()
+
+    const { id: _, ...water } = (await manager.read(home)).places.find((known) => known.id === id)!
+    const [first, second, ...others] = water.steps
+    const typed = { ...second!, text: 'Typed on a laptop' }
+    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...water, steps: [first, typed, ...others] })
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))) // as when the camera closes
+    await expect(page.getByLabel('Directions for step 3')).toHaveValue('Typed on a laptop')
+
+    await ready()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await saved(page)
+    const steps = (await manager.read(home)).places.find((known) => known.id === id)!.steps
+    expect(steps[0]).toMatchObject({ id: first!.id, text: first!.text, mark: null })
+    expect(steps[0]!.photoId).not.toBe(first!.photoId)
+    expect(steps.slice(1)).toEqual([typed, ...others])
+  })
+
+  test('closing the list chooses nothing, and what is typed next stays', async ({ signedIn: page, manager }) => {
+    const home = await manager.exampleHome()
+    const id = await openPlace(page, manager, home)
+    const read = async () => (await manager.read(home)).places.find((known) => known.id === id)!.steps
+    const before = await read()
+    const ready = await slowDown(page)
+    await page.getByRole('button', { name: 'Circle a spot on photo 2' }).click()
+    await page.getByRole('button', { name: 'Use another photo' }).first().click()
+    await page.getByRole('dialog').getByLabel('Add photos').setInputFiles(walk('valve'))
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    await page.getByLabel('Directions for step 3').fill('Typed since')
+    await ready()
+    await expect(page.getByText(/^Getting photo/)).toHaveCount(0)
+    await uploaded(page)
+    await saved(page)
+    await expect(page.getByLabel('Directions for step 3')).toHaveValue('Typed since')
+    expect(await read()).toEqual(before.map((step, i) => (i === 1 ? { ...step, text: 'Typed since' } : step)))
+  })
+
+  test('a plan keeps its new name, and is not turned under a new pin', async ({ signedIn: page, manager }) => {
+    const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+    const photoId = await manager.photo(home, 'plan-main')
+    await manager.call('PUT', `/api/homes/${home}/floors/${crypto.randomUUID()}`, { name: 'Main floor', photoId })
+    await page.goto(`/homes/${home}?plan=`)
+    const ready = await slowDown(page)
+    await page.getByRole('button', { name: 'Turn it sideways' }).click()
+    await page.getByLabel('Which floor is this?').fill('Cellar')
+    await tapSpot(page.getByRole('button', { name: /^Plan of Cellar/ }), 0.25, 0.75)
+    await expect(page.getByText('Water shutoff is on the plan.')).toBeVisible()
+    await ready()
+    await uploaded(page)
+    await saved(page)
+    const now = await manager.read(home)
+    expect(now.floors).toMatchObject([{ name: 'Cellar', photoId }])
+    expect(now.places[0]!.pin!.y).toBeCloseTo(0.75, 1)
+  })
+})
+
 test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: page, manager }) => {
   const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }, { kind: 'gas', label: 'Gas shutoff' }])
   await manager.photo(home, 'plan-main')
@@ -498,15 +588,39 @@ test('steps can be moved, taken out and put back', async ({ signedIn: page, mana
 
   await page.getByRole('button', { name: 'Move step 3 up' }).click()
   expect(await words()).toEqual([before[1], before[0], ...before.slice(2)])
+  const quickly = 500
   await page.getByRole('button', { name: 'Remove step 2' }).click()
   expect(await words()).toEqual([before[0], ...before.slice(2)])
-  // Another one, straight after: a hurried second tap, say. Undo brings back both.
+  await page.waitForTimeout(quickly)
+  // Another one after it. Undo brings back both.
   await page.getByRole('button', { name: 'Remove step 2' }).click()
   await expect(page.getByText('2 steps removed.')).toBeVisible()
+  await page.waitForTimeout(quickly)
   await page.getByRole('button', { name: 'Undo' }).click()
   await saved(page)
   await page.reload()
   expect(await words()).toEqual([before[1], before[0], ...before.slice(2)])
+})
+
+test('a double tap takes out one step and touches nothing else', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  const id = await openPlace(page, manager, home)
+  const steps = async () => (await manager.read(home)).places.find((known) => known.id === id)!.steps
+  const before = await steps()
+  // What moves up under the finger is the photo of the place itself for one, and the buttons of another step for the other.
+  for (const n of [before.length, before.length - 1]) {
+    const remove = page.getByRole('button', { name: `Remove step ${n}`, exact: true })
+    await remove.scrollIntoViewIfNeeded()
+    const at = (await remove.boundingBox())!
+    for (let tap = 0; tap < 2; tap++) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2)
+    await expect(page.getByText('Step removed.')).toBeVisible()
+    await saved(page)
+    expect(await steps()).toEqual(before.filter((_, i) => i !== n - 2))
+    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await saved(page)
+    expect(await steps()).toEqual(before)
+  }
 })
 
 test('the list of photos to delete offers only that', async ({ signedIn: page, manager }) => {

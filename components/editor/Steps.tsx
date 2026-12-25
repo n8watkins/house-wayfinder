@@ -45,8 +45,9 @@ export function Steps({ place }: { place: Place }) {
   }, [steps, choosing])
 
   const setSteps = (next: Step[]) => store.changePlace(place.id, { steps: next })
+  /** Goes by the steps as they are now: a new photo can take a while, and nothing written since may be lost. */
   const change = (id: string, changes: Partial<Step>) =>
-    setSteps(steps.map((step) => (step.id === id ? { ...step, ...changes } : step)))
+    store.changePlace(place.id, (now) => ({ steps: now.steps.map((step) => (step.id === id ? { ...step, ...changes } : step)) }))
 
   const move = (from: number, by: -1 | 1, button: HTMLElement) => {
     const next = [...steps]
@@ -61,9 +62,17 @@ export function Steps({ place }: { place: Place }) {
     window.scrollBy(0, button.getBoundingClientRect().top - before)
   }
 
-  const remove = (step: Step, at: number) => {
+  const removedAt = useRef(-Infinity)
+  const remove = (step: Step, at: number, { timeStamp }: MouseEvent) => {
     setSteps(steps.filter(({ id }) => id !== step.id))
     setRemoved([...removed, { step, at }])
+    removedAt.current = timeStamp
+  }
+  /** The rest moves up under the finger, so a double tap would also circle a spot there or move another step. */
+  const ignoreDoubleTap = (event: MouseEvent) => {
+    if (event.timeStamp - removedAt.current > 450) return
+    event.preventDefault()
+    event.stopPropagation()
   }
 
   const undo = () => {
@@ -99,7 +108,7 @@ export function Steps({ place }: { place: Place }) {
     <section aria-labelledby="steps-title">
       <h2 id="steps-title">The way there</h2>
       <p className="hint">No codes and no hidden keys: anyone with the link can read this. Give those by phone.</p>
-      <ol className="steps">
+      <ol className="steps" onClickCapture={ignoreDoubleTap}>
         <li className="step front">
           <span className="number">1</span>
           {front ? (
@@ -124,7 +133,7 @@ export function Steps({ place }: { place: Place }) {
               tip={isFirst && i === 0}
               onChange={(changes) => change(step.id, changes)}
               onMove={(by, button) => move(i, by, button)}
-              onRemove={() => remove(step, i)}
+              onRemove={(event) => remove(step, i, event)}
               onChoosePhoto={() => setChoosing({ step: step.id })}
             />
           </Fragment>
@@ -183,7 +192,7 @@ interface StepRowProps {
   tip: boolean
   onChange: (changes: Partial<Step>) => void
   onMove: (by: -1 | 1, button: HTMLElement) => void
-  onRemove: () => void
+  onRemove: (event: MouseEvent) => void
   onChoosePhoto: () => void
 }
 

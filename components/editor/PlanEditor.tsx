@@ -8,7 +8,7 @@ import { Flag } from '@/components/Marks'
 import { floorKey } from '@/lib/client/home-store'
 import { rotatePhoto } from '@/lib/client/image'
 import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
-import type { Floor } from '@/lib/model'
+import type { Floor, Place } from '@/lib/model'
 import { Choice } from './Choice'
 import { Go, useEditor } from './context'
 import { PhotoTray } from './PhotoTray'
@@ -49,9 +49,7 @@ export function PlanEditor({ start }: { start: string | null }) {
   const addFloor = ([photoId]: string[]) => {
     if (!photoId) return
     const name = FLOOR_NAMES.find((known) => !home.floors.some((other) => other.name === known)) ?? 'Another floor'
-    const id = crypto.randomUUID()
-    store.putFloor({ id, name, photoId })
-    setFloorId(id)
+    setFloorId(store.addFloor(name, photoId))
     // A place that has its pin already stays where it is.
     const unpinned = place?.pin && places.find((other) => !other.pin)
     if (unpinned) setPlaceId(unpinned.id)
@@ -208,18 +206,23 @@ export function PlanEditor({ start }: { start: string | null }) {
 function FloorDetails({ floor, canTurn }: { floor: Floor; canTurn: boolean }) {
   const { home, store } = useEditor()
   const [turning, setTurning] = useState<'idle' | 'busy' | 'failed'>('idle')
-  const pinned = home.places.filter((place) => place.pin?.floorId === floor.id)
+  const pinned = (places: Place[]) => places.filter((place) => place.pin?.floorId === floor.id)
   // A home that turned out to have no gas can still have a pin for it, which nobody sees.
-  const pins = pinned.filter((place) => !place.absent).length
+  const countPins = (places: Place[]) => pinned(places).filter((place) => !place.absent).length
+  const pins = countPins(home.places)
 
-  const rename = (name: string) => store.putFloor({ ...floor, name })
+  const rename = (name: string) => store.changeFloor(floor.id, { name })
 
   const rotate = async () => {
     setTurning('busy')
     try {
       const turned = await rotatePhoto(await store.photoFile(floor.photoId))
-      store.putFloor({ ...floor, photoId: await store.addPhoto(turned) })
-      for (const { id } of pinned) store.changePlace(id, { pin: null })
+      const { places } = store.getState().home
+      // A pin that was dropped in the meantime is for the picture as it was.
+      if (countPins(places) === 0) {
+        store.changeFloor(floor.id, { photoId: await store.addPhoto(turned) })
+        for (const { id } of pinned(places)) store.changePlace(id, { pin: null })
+      }
       setTurning('idle')
     } catch {
       setTurning('failed')

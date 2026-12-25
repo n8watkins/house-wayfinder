@@ -19,6 +19,7 @@ const DETAILS = {
 } as const
 export type HomeDetails = Pick<Property, keyof typeof DETAILS>
 type Detail = keyof HomeDetails
+type PlaceChange = Partial<Omit<Place, 'id' | 'rev'>>
 
 export interface HomeState {
   /** What the editor shows, edits that aren't saved yet included. */
@@ -205,17 +206,28 @@ export class HomeStore {
     return id
   }
 
-  changePlace(id: string, change: Partial<Omit<Place, 'id' | 'rev'>>): void {
+  /**
+   * `change` can be worked out from the place as it is now. A view that had to
+   * wait, for a photo say, remembers it as it was, without what was typed since.
+   */
+  changePlace(id: string, change: PlaceChange | ((now: Place) => PlaceChange)): void {
     const place = this.state.home.places.find((known) => known.id === id)
-    if (place) this.#item(placeKey(id))!.change({ ...place, ...change })
+    if (place) this.#item(placeKey(id))!.change({ ...place, ...(typeof change === 'function' ? change(place) : change) })
   }
 
   async deletePlace(id: string): Promise<void> {
     await this.#delete(this.#item(placeKey(id))!, `${this.#base}/places/${id}`)
   }
 
-  putFloor(floor: Floor): void {
-    this.#item(floorKey(floor.id))!.change(floor, 0)
+  addFloor(name: string, photoId: string): string {
+    const id = crypto.randomUUID()
+    this.#item(floorKey(id))!.change({ id, name, photoId } satisfies Floor, 0)
+    return id
+  }
+
+  changeFloor(id: string, change: Partial<Omit<Floor, 'id'>>): void {
+    const floor = this.state.home.floors.find((known) => known.id === id)
+    if (floor) this.#item(floorKey(id))!.change({ ...floor, ...change }, 0)
   }
 
   /** Removes a plan and its pins. The places stay. */
