@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { createNonce, managerPolicy, staticSecurityHeaders } from '@/lib/security/headers'
 import { cacheName, linkToken, sha256Hex, TOKEN_PATTERN } from '@/lib/security/token'
+import { TEXT_LIMITS } from '@/lib/limits'
 import { redact } from '@/lib/log'
 import { isManager } from '@/lib/server/auth'
 import { clientNetwork } from '@/lib/server/client-network'
@@ -56,7 +57,7 @@ describe('what the server accepts', () => {
 
   it('cleans and measures text', async () => {
     expect(await readPlace(json({ ...PLACE, where: '  Behind\n the furnace ' }))).toMatchObject({ where: 'Behind the furnace' })
-    await expect(readPlace(json({ ...PLACE, where: 'x'.repeat(91) }))).rejects.toMatchObject({ code: 'bad_request', details: { field: 'where' } })
+    await expect(readPlace(json({ ...PLACE, where: 'x'.repeat(TEXT_LIMITS.where + 1) }))).rejects.toMatchObject({ code: 'bad_request', details: { field: 'where' } })
     await expect(readPlace(json({ ...PLACE, label: ' ' }))).rejects.toMatchObject({ code: 'bad_request' })
   })
 
