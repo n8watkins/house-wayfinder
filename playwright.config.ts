@@ -17,7 +17,7 @@ export default defineConfig({
   // A retry would hide a flaky test: fix it instead.
   retries: 0,
   workers: process.env.CI ? 2 : 3,
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
+  reporter: process.env.CI ? [['list', { printSteps: true }], ['github'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: BASE_URL,
     // A Chromium that is already installed, instead of the one from `npx playwright install`.
