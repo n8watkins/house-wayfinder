@@ -5,7 +5,7 @@ import { Field, notEmpty } from '@/components/Field'
 import { Sign } from '@/components/Icon'
 import { useInBrowser } from '@/components/LocalTime'
 import { placeKey } from '@/lib/client/home-store'
-import { aboutPlace, KIND_INFO, KINDS } from '@/lib/kinds'
+import { aboutPlace, KIND_INFO, KINDS, mentionsAlarm } from '@/lib/kinds'
 import { TEXT_LIMITS } from '@/lib/limits'
 import type { Place } from '@/lib/model'
 import { nextPlace } from '@/lib/readiness'
@@ -35,6 +35,15 @@ export function PlaceEditor({ place }: { place: Place }) {
       {place.kind === 'alarm' && (
         <p className="warning">
           Show where the keypad is, never the code. This place stays off every link unless you choose to include it.
+        </p>
+      )}
+
+      {place.kind === 'other' && mentionsAlarm(place.label) && (
+        <p className="warning">
+          Is this the alarm? Every link shows this place.{' '}
+          <button type="button" className="text" onClick={() => store.changePlace(place.id, { kind: 'alarm' })}>
+            Keep it off links
+          </button>
         </p>
       )}
 

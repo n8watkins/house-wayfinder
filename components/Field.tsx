@@ -127,13 +127,14 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, l
 
 /** Waits for a pause in typing, so "1200" isn't called a code on the way to "1200 amps". */
 function Refusal({ box, why, typing }: { box: string; why: string; typing: boolean }) {
-  const [paused, setPaused] = useState(false)
+  const [isShown, setShown] = useState(!typing)
+  // Leaving the box ends the wait. Going back to it doesn't hide the message again.
+  if (!typing && !isShown) setShown(true)
   useEffect(() => {
-    const timer = setTimeout(() => setPaused(true), 700)
+    const timer = setTimeout(() => setShown(true), 700)
     return () => clearTimeout(timer)
   }, [])
 
-  const isShown = paused || !typing
   const onRefused = use(OnRefused)
   useEffect(() => {
     if (!isShown) return
