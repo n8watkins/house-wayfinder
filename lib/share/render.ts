@@ -211,7 +211,7 @@ ${(notes.length > 0 || safety.there.length > 0) && html`<div class="part"><h2>Wh
 ${notes.length > 0 && html`<ul class="notes">${notes.map((line) => html`<li>${line}</li>`)}</ul>`}
 ${safety.there.length > 0 && html`<div class="there">${safety.there.map((line) => html`<p>${line}</p>`)}</div>`}</div>`}
 ${plan && html`<div class="part plan" id="${key}-plan"><h2>Can’t find it? Floor plan: ${plan.floor}</h2>
-<p class="count">The white dot at the foot of the flag is the exact spot.</p>
+<p class="count">The white dot is the exact spot.</p>
 ${photoBox(plan.photo, photos, `Floor plan, ${plan.floor}, with ${label} marked`, planted(plan.photo, plan.at, kind))}</div>`}
 ${callButton(view)}
 <a class="button" href="#home">All places</a>
