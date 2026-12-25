@@ -150,8 +150,8 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .places-list a:hover, .homes a:hover, .places-list [aria-current] { background: #ececec; }
 .places-list [aria-current] { outline: 2px solid #000; }
 .places-list a > span:nth-child(2) { flex: 1 1 9rem; min-width: 0; }
-.places-list b, .places-list b + span, .homes b, .homes span { display: block; }
-.places-list b + span, .homes span { font-size: 0.9375rem; color: var(--quiet); }
+.places-list b, .places-list b ~ span, .homes b, .homes span { display: block; }
+.places-list b ~ span, .homes span { font-size: 0.9375rem; color: var(--quiet); }
 /* Dashed means "not on the map", here and on the page people open. */
 .places-list .empty, .places-list .absent { border-style: dashed; }
 .homes a { display: block; padding: 0.875rem 1rem; }

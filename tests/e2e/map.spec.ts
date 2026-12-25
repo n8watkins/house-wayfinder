@@ -152,6 +152,18 @@ test('a code is refused where it is typed, and never reaches the server', async 
   await notes.fill('Beeps for 30 seconds. Ask Dana for the code.')
   await expect(page.getByText('This looks like a code')).toHaveCount(0)
   await expect.poll(stored).toBe('Beeps for 30 seconds. Ask Dana for the code.')
+
+  // The way out of the home itself waits too, also before the message has appeared.
+  await page.locator('.bar').getByRole('link').click()
+  const door = page.getByLabel('Which door is it?')
+  await door.fill('Side door, let yourself in with 4821')
+  await page.getByRole('link', { name: 'All homes' }).click()
+  await expect(door).toBeFocused()
+  await expect(page.getByText('This looks like a code: “4821”. It was not saved.')).toBeVisible()
+  await door.fill('Side door')
+  await page.getByRole('link', { name: 'All homes' }).click()
+  await expect(page).toHaveURL(/\/homes$/)
+  expect((await manager.read(home)).frontText).toBe('Side door')
 })
 
 test('a quick word takes the place of text that was refused', async ({ signedIn: page, manager }) => {
@@ -682,6 +694,32 @@ test('an alarm somebody names themselves stays off links too', async ({ signedIn
   await expect(page.getByText('This place stays off every link unless you choose to include it.')).toBeVisible()
   await saved(page)
   expect((await manager.read(other)).places[0]!.kind).toBe('alarm')
+})
+
+test('something that only sounds like the alarm is not left off links without a word', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  await page.goto(`/homes/${home}`)
+  await page.getByText('Add a place').click()
+  await page.getByLabel('Something else').fill('Gate keypad')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(place(page, 'Gate keypad')).toContainText('Stays off links')
+  await place(page, 'Gate keypad').click()
+  const address = page.url()
+  await page.getByLabel('Where is it, in one line?').fill('On the post, left of the drive')
+  await saved(page)
+  await page.goto(`/homes/${home}?share=`)
+  await expect(page.getByText('Not on this link: Security alarm keypad, Gate keypad.')).toBeVisible()
+  await page.getByLabel('Show where the alarm is').check()
+  await expect(page.getByText('On this link: Security alarm keypad, Gate keypad.')).toBeVisible()
+
+  // The way to show it without showing the alarm.
+  await page.goto(address)
+  await page.getByRole('button', { name: 'Show it on every link' }).click()
+  await saved(page)
+  const { url } = await manager.link(home)
+  const shown = await (await page.request.get(url!)).text()
+  expect(shown).toContain('On the post, left of the drive')
+  expect(shown).not.toContain('Security alarm keypad')
 })
 
 test('a second gas shutoff comes with its warnings', async ({ signedIn: page, manager }) => {

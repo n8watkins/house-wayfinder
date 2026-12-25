@@ -37,10 +37,19 @@ export function PlaceEditor({ place }: { place: Place }) {
       {place.kind === 'alarm' && (
         <p className="warning">
           Show where the keypad is, never the code. This place stays off every link unless you choose to include it.
+          {place.label !== info.label && (
+            <>
+              {' '}
+              Not the alarm?{' '}
+              <button type="button" className="text" onClick={() => store.changePlace(place.id, { kind: 'other' })}>
+                Show it on every link
+              </button>
+            </>
+          )}
         </p>
       )}
 
-      {place.kind === 'other' && mentionsAlarm(place.label) && (
+      {place.kind !== 'alarm' && mentionsAlarm(place.label) && (
         <p className="warning">
           Is this the alarm? Every link shows this place.{' '}
           <button type="button" className="text" onClick={() => store.changePlace(place.id, { kind: 'alarm' })}>

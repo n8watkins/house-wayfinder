@@ -21,6 +21,7 @@ export function PlaceList({ current }: { current?: string }) {
               <Sign kind={place.kind} />
               <span>
                 <b>{place.label}</b> <span>{status.text}</span>
+                {place.kind === 'alarm' && <span>Stays off links</span>}
               </span>
               {status.state === 'ready' && <i className="done" role="img" aria-label="Ready" />}
             </Go>

@@ -77,10 +77,15 @@ describe('what a link shows', () => {
   })
 
   it('knows a burglar alarm by any name, and one that everyone may find', () => {
-    for (const label of ['Alarm panel', 'Burglar alarm', 'Garage key pad', 'Security system', 'Alarm panel by the fire extinguisher']) {
+    for (const label of ['Alarm panel', 'Burglar alarm', 'Garage key pad', 'Security system', 'Alarm panel by the fire extinguisher', 'ADT panel', 'Siren']) {
       expect(kindOf(label), label).toBe('alarm')
     }
-    for (const label of ['Smoke alarm', 'Fire alarm panel', 'Sump pump alarm', 'Pool pump', 'Water heater']) expect(kindOf(label), label).toBe('other')
+    for (const label of ['Smoke alarm', 'Fire alarm panel', 'Sump pump alarm', 'Pool alarm', 'Pool pump', 'Water heater']) expect(kindOf(label), label).toBe('other')
+  })
+
+  it('goes by what a name says first', () => {
+    const named = { 'Gas shutoff by the alarm': 'gas', 'Breaker box, security room': 'electrical', 'Alarm panel by the breaker box': 'alarm', 'Furnace gas shutoff': 'gas' }
+    expect(Object.keys(named).map(kindOf)).toEqual(Object.values(named))
   })
 
   it('saves small photos and readable floor plans before anything else', () => {

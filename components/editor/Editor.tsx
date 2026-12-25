@@ -125,7 +125,13 @@ function TopBar({ view, isHoldingText }: { view: Target; isHoldingText: boolean 
   return (
     <header className="top">
       <div className="bar">
-        {view.view === 'overview' ? <a href="/homes">← All homes</a> : <Go to={{ view: 'overview' }}>← {home.name}</Go>}
+        {view.view === 'overview' ? (
+          <a href="/homes" onClick={(event) => isHeldBack() && event.preventDefault()}>
+            ← All homes
+          </a>
+        ) : (
+          <Go to={{ view: 'overview' }}>← {home.name}</Go>
+        )}
         <p role="status">{SAVE_WORDS[isHoldingText && save === 'saved' ? 'refused' : save]}</p>
         <button type="button" className="text" onClick={() => void preview()}>
           Preview

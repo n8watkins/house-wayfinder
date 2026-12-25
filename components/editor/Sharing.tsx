@@ -144,7 +144,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
   const [days, setDays] = useState<LinkDays>(DEFAULT_LINK_DAYS)
   const [includeAlarm, setIncludeAlarm] = useState(false)
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false })
-  const hasAlarm = home.places.some(isMappedAlarm)
+  const alarms = home.places.filter(isMappedAlarm)
   const telling = tellingLines(home, { includeAlarm })
   /** The link that was asked for last. Asking for the same one again, because the answer got lost, doesn't make another. */
   const asked = useRef({ for: '', id: '' })
@@ -197,7 +197,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
             ))}
           </div>
         </fieldset>
-        {hasAlarm && (
+        {alarms.length > 0 && (
           <>
             <label className="tick">
               <input
@@ -210,6 +210,9 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
               />
               Show where the alarm is
             </label>
+            <p>
+              {includeAlarm ? 'On this link' : 'Not on this link'}: {alarms.map(({ label: name }) => name).join(', ')}.
+            </p>
             <p className="warning">
               Only for someone who has to switch it off or work on it, and for 30 days at most. Never send the alarm code in the same message, or
               write it anywhere here.

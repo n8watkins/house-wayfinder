@@ -74,12 +74,14 @@ export const KIND_INFO: Record<Kind, KindInfo> = {
 export const aboutPlace = ({ kind, label }: { kind: Kind; label: string }): string => `${KIND_INFO[kind].name} ${label}`
 
 /** Alarms that anyone in the house should be able to find, and that nobody could misuse. */
-const SAFETY_ALARM = /\b(?:smoke|fire|monoxide|co|pump|sump|water|flood|leak|septic|freezer)[ -]alarms?\b/gi
+const SAFETY_ALARM = /\b(?:smoke|fire|heat|monoxide|co|gas|pump|sump|water|flood|leak|pool|septic|tank|temperature|freezer)[ -]alarms?\b/gi
+/** Everything else that is called an alarm, or is known by the name of the company that made it. */
+const ALARM = /\b(?:burglar|intruder|security|siren|alarms?|key ?pads?|adt|brinks|frontpoint|simplisafe|vivint)\b/i
 
-/** Whether a text gives away that there is a burglar alarm, or where. */
-export function mentionsAlarm(text: string): boolean {
-  return /\b(?:burglar|security|alarms?|key ?pads?)\b/i.test(text.replace(SAFETY_ALARM, ''))
-}
+/** Where a text first gives away that there is a burglar alarm, or -1. */
+const alarmAt = (text: string): number => text.replace(SAFETY_ALARM, (found) => ' '.repeat(found.length)).search(ALARM)
+
+export const mentionsAlarm = (text: string): boolean => alarmAt(text) >= 0
 
 const NAMED: [Kind, RegExp][] = [
   ['gas', /\bgas (?:main|meter|shut-?off|valve)|\bpropane\b/i],
@@ -91,11 +93,12 @@ const NAMED: [Kind, RegExp][] = [
 /**
  * The kind of a place somebody named themselves. A home can have a second gas
  * shutoff, which needs its warnings too, and an "alarm panel" stays off links
- * like the alarm it is.
+ * like the alarm it is. A "gas shutoff by the alarm" is a gas shutoff.
  */
 export function kindOf(label: string): Kind {
-  if (mentionsAlarm(label)) return 'alarm'
-  return NAMED.find(([, words]) => words.test(label))?.[0] ?? 'other'
+  const [kind, words] = NAMED.find(([, words]) => words.test(label)) ?? ['other' as const]
+  const alarm = alarmAt(label)
+  return alarm >= 0 && !(words && label.search(words) < alarm) ? 'alarm' : kind
 }
 
 /** Common extras, offered with one tap. They are all of kind "other". */
