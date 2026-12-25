@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { countDrafts, forgetDrafts } from '@/lib/client/drafts'
 import { HomeStore, placeKey } from '@/lib/client/home-store'
-import type { Property, ShareLink } from '@/lib/model'
+import type { Property, ShareLink, Step } from '@/lib/model'
 import { isSameContent, merge } from '@/lib/versions'
 import { addHome, elsewhere, FakeStorage, readHome, Signal, signIn, startServer } from '../support/app'
 import { aPlace, aStep } from '../support/home'
@@ -272,12 +272,64 @@ describe('putting two versions together', () => {
     expect(isSameContent(base, { ...base, where: 'Hall ', notes: ' ' })).toBe(true)
   })
 
-  it('says which step differs, or how many there are', () => {
-    const differ = (mine: object, theirs: object) => merge(base, { ...base, ...mine }, { ...base, ...theirs, rev: 2 }, 'mine').clashes
-    const steps = (last: object) => ({ steps: [base.steps[0], { ...base.steps[1], ...last }] })
-    expect(differ(steps({ text: 'Down the stairs' }), steps({ text: 'Down to the cellar' }))).toEqual([{ what: 'Step 3', mine: '“Down the stairs”', theirs: '“Down to the cellar”' }])
-    expect(differ({ steps: [] }, { steps: base.steps.slice(0, 1) })).toEqual([{ what: 'The way there', mine: '0 steps', theirs: '1 step' }])
-    expect(differ(steps({ mark: { x: 0.1, y: 0.1 } }), steps({ photoId: 'c' }))).toEqual([{ what: 'The way there', mine: 'as on this device', theirs: 'other photos or circles' }])
-    expect(differ({ pin: null }, { pin: { floorId: 'f', x: 0.1, y: 0.5 } })).toEqual([{ what: 'Pin', mine: 'none', theirs: 'in another spot' }])
+  const [first, second] = base.steps as [Step, Step]
+  const circle = { x: 0.1, y: 0.1 }
+  /** Both versions of the route, put together. The words are `text`, and "o" after them is a circle. */
+  const together = (mine: Step[], theirs: Step[], keep: 'mine' | 'theirs' = 'mine') => {
+    const { value, clashes } = merge(base, { ...base, steps: mine }, { ...base, steps: theirs, rev: 2 }, keep)
+    return { way: value.steps.map(({ text, mark }) => text + (mark ? ' o' : '')), clashes }
+  }
+
+  it('takes words from a laptop and circles from a phone, step by step', () => {
+    const words = [{ ...first, text: 'Go in and turn right' }, { ...second, text: 'Down the stairs' }]
+    const phone = [first, { ...second, mark: circle }]
+    const both = { way: ['Go in and turn right', 'Down the stairs o'], clashes: [] }
+    expect(together(phone, words)).toEqual(both)
+    expect(together(words, phone)).toEqual(both)
+    // New steps, a new order or one step less on one side, new words on the other.
+    const longer = [first, aStep('c', 'Past the closet'), { ...second, mark: circle }]
+    expect(together(longer, words)).toEqual({ way: ['Go in and turn right', 'Past the closet', 'Down the stairs o'], clashes: [] })
+    expect(together(words, longer)).toEqual({ way: ['Go in and turn right', 'Past the closet', 'Down the stairs o'], clashes: [] })
+    expect(together([second, first], words)).toEqual({ way: ['Down the stairs', 'Go in and turn right'], clashes: [] })
+    expect(together(words, [second, first])).toEqual({ way: ['Down the stairs', 'Go in and turn right'], clashes: [] })
+    expect(together([second], [first, words[1]!])).toEqual({ way: ['Down the stairs'], clashes: [] })
+  })
+
+  it('only leaves a person the steps that both changed, and says which', () => {
+    const mine = [{ ...first, text: 'Go in and turn right' }, { ...second, text: 'Down the stairs' }]
+    const theirs = [{ ...first, mark: circle }, { ...second, text: 'Down to the cellar' }]
+    const clashes = [{ what: 'Step 3', mine: '“Down the stairs”', theirs: '“Down to the cellar”' }]
+    expect(together(mine, theirs)).toEqual({ way: ['Go in and turn right o', 'Down the stairs'], clashes })
+    expect(together(mine, theirs, 'theirs')).toEqual({ way: ['Go in and turn right o', 'Down to the cellar'], clashes })
+    expect(together([first, { ...second, mark: circle }], [first, { ...second, photoId: 'c' }]).clashes).toEqual([
+      { what: 'Photo of step 3', mine: 'as on this device', theirs: 'another photo or circle' },
+    ])
+  })
+
+  it('says what choosing one of two different routes would lose', () => {
+    const [closet, freezer] = [aStep('c', 'Past the closet'), aStep('d', 'Left at the freezer')]
+    const both = { what: 'The way there', mine: '3 steps, and only here: “Past the closet”', theirs: '3 steps, and only there: “Left at the freezer”' }
+    expect(together([first, closet, second], [first, second, freezer])).toEqual({ way: ['Go in', 'Past the closet', 'Go down'], clashes: [both] })
+    expect(together([first, closet, second], [first, second, freezer], 'theirs').way).toEqual(['Go in', 'Go down', 'Left at the freezer'])
+    // A step that one side took out while the other was writing it.
+    const written = { ...second, text: 'Down the stairs' }
+    expect(together([first], [first, written])).toEqual({
+      way: ['Go in'],
+      clashes: [{ what: 'The way there', mine: '1 step', theirs: '2 steps, and only there: “Down the stairs”' }],
+    })
+    expect(together([first, written], [first])).toEqual({
+      way: ['Go in', 'Down the stairs'],
+      clashes: [{ what: 'The way there', mine: '2 steps, and only here: “Down the stairs”', theirs: '1 step' }],
+    })
+    expect(together([first, written], [first], 'theirs').way).toEqual(['Go in'])
+    const third = aStep('e')
+    const [turned, other] = [[third, first, second], [second, first, { ...third, id: 'f' }]]
+    expect(together(turned, other).clashes).toEqual([{ what: 'The way there', mine: 'as on this device', theirs: 'other steps, or in another order' }])
+  })
+
+  it('says so when both moved the pin', () => {
+    expect(merge(base, { ...base, pin: null }, { ...base, pin: { floorId: 'f', x: 0.1, y: 0.5 } }, 'mine').clashes).toEqual([
+      { what: 'Pin', mine: 'none', theirs: 'in another spot' },
+    ])
   })
 })

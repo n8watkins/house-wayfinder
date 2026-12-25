@@ -29,13 +29,16 @@ export function Choice({ about, what }: ChoiceProps) {
         device until you choose.
       </p>
       {!wasDeleted && (
-        <ul className="versions">
-          {problem.clashes.map(({ what: part, mine, theirs }) => (
-            <li key={part}>
-              <b>{part}.</b> Yours: {mine}. The other: {theirs}.
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="versions">
+            {problem.clashes.map(({ what: part, mine, theirs }) => (
+              <li key={part}>
+                <b>{part}.</b> Yours: {mine}. The other: {theirs}.
+              </li>
+            ))}
+          </ul>
+          <p>Everything else is kept from both.</p>
+        </>
       )}
       <div className="buttons">
         <button type="button" className="button" onClick={() => store.settle(about, 'mine')}>

@@ -1,5 +1,5 @@
 import { KIND_INFO } from './kinds'
-import type { Place } from './model'
+import type { Place, Step } from './model'
 import { cleanLine, cleanLines } from './text'
 
 /** What two versions disagree on, in words, for the person who has to choose one. */
@@ -13,21 +13,24 @@ export type Keep = 'mine' | 'theirs'
 
 type Content = Omit<Place, 'id' | 'rev'>
 
-interface Part {
+/** Something that two devices can change without getting in each other's way. */
+interface Part<T> {
   what: string
-  fields: (keyof Content)[]
+  fields: (keyof T)[]
   /** What is compared. Text is cleaned the way the server does it, so a space at the end is no difference. */
-  of: (place: Content) => unknown
-  describe: (mine: Content, theirs: Content) => Omit<Difference, 'what'> & { what?: string }
+  of: (whole: T) => unknown
+  describe: (mine: T, theirs: T) => Omit<Difference, 'what'>
 }
 
 export const quote = (text: string): string =>
   text === '' ? 'nothing' : `“${text.length > 80 ? `${text.slice(0, 80).trimEnd()}…` : text}”`
 
-const inQuotes = (say: (place: Content) => string) => (mine: Content, theirs: Content) => ({ mine: quote(say(mine)), theirs: quote(say(theirs)) })
+const inQuotes =
+  <T>(say: (whole: T) => string) =>
+  (mine: T, theirs: T) => ({ mine: quote(say(mine)), theirs: quote(say(theirs)) })
 
-/** The parts of a place that two devices can change without getting in each other's way. */
-const PARTS: Part[] = [
+/** A place, but for its steps. */
+const PLACE_PARTS: Part<Content>[] = [
   { what: 'Name', fields: ['label'], of: ({ label }) => cleanLine(label), describe: inQuotes(({ label }) => label) },
   {
     // Together, because only gas can be "not in this home".
@@ -40,12 +43,6 @@ const PARTS: Part[] = [
     },
   },
   { what: 'Where it is', fields: ['where'], of: ({ where }) => cleanLine(where), describe: inQuotes(({ where }) => where) },
-  {
-    what: 'The way there',
-    fields: ['steps'],
-    of: ({ steps }) => steps.map(({ id, text, photoId, mark }) => [id, cleanLine(text), photoId, mark?.x, mark?.y]),
-    describe: describeSteps,
-  },
   { what: 'What to do there', fields: ['notes'], of: ({ notes }) => cleanLines(notes), describe: inQuotes(({ notes }) => notes) },
   {
     what: 'Pin',
@@ -55,19 +52,26 @@ const PARTS: Part[] = [
   },
 ]
 
-function describeSteps({ steps: mine }: Content, { steps: theirs }: Content): ReturnType<Part['describe']> {
-  const count = (n: number) => (n === 1 ? '1 step' : `${n} steps`)
-  if (mine.length !== theirs.length) return { mine: count(mine.length), theirs: count(theirs.length) }
-  const at = mine.findIndex((step, i) => cleanLine(step.text) !== cleanLine(theirs[i]!.text))
-  if (at < 0) return { mine: 'as on this device', theirs: 'other photos or circles' }
-  // The front door is step 1.
-  return { what: `Step ${at + 2}`, mine: quote(mine[at]!.text), theirs: quote(theirs[at]!.text) }
-}
+const STEP_PARTS: Part<Step>[] = [
+  { what: 'Step', fields: ['text'], of: ({ text }) => cleanLine(text), describe: inQuotes(({ text }) => text) },
+  {
+    // Together, because a circle is around something on that photo.
+    what: 'Photo of step',
+    fields: ['photoId', 'mark'],
+    of: ({ photoId, mark }) => [photoId, mark?.x, mark?.y],
+    describe: () => ({ mine: 'as on this device', theirs: 'another photo or circle' }),
+  },
+]
 
-const isSame = ({ of }: Part, one: Content, other: Content) => JSON.stringify(of(one)) === JSON.stringify(of(other))
+const isSame = <T>(parts: Part<T>[], one: T, other: T) => parts.every(({ of }) => JSON.stringify(of(one)) === JSON.stringify(of(other)))
+const order = (steps: Step[]) => steps.map(({ id }) => id).join()
+const same = (steps: Step[], { id }: Step) => steps.find((step) => step.id === id)
 
 /** Whether two versions of a place say the same, whichever was saved last. */
-export const isSameContent = (one: Content, other: Content): boolean => PARTS.every((part) => isSame(part, one, other))
+export const isSameContent = (one: Content, other: Content): boolean =>
+  isSame(PLACE_PARTS, one, other) &&
+  order(one.steps) === order(other.steps) &&
+  one.steps.every((step, i) => isSame(STEP_PARTS, step, other.steps[i]!))
 
 /**
  * Puts two versions of a place together, part by part. What only one side
@@ -75,16 +79,60 @@ export const isSameContent = (one: Content, other: Content): boolean => PARTS.ev
  * way is a clash: a person has to choose, and `keep` says what they chose.
  */
 export function merge(base: Content | undefined, mine: Place, theirs: Place, keep: Keep): { value: Place; clashes: Difference[] } {
-  const value: Place = { ...mine, rev: theirs.rev }
+  const place = mergeParts<Content>(PLACE_PARTS, base, mine, theirs, keep)
+  const way = mergeSteps(base?.steps, mine.steps, theirs.steps, keep)
+  return { value: { ...mine, ...place.value, steps: way.steps, rev: theirs.rev }, clashes: [...place.clashes, ...way.clashes] }
+}
+
+function mergeParts<T>(parts: Part<T>[], base: T | undefined, mine: T, theirs: T, keep: Keep): { value: T; clashes: Difference[] } {
+  const value = { ...mine }
   const clashes: Difference[] = []
-  for (const part of PARTS) {
-    if (isSame(part, mine, theirs)) continue
-    const iChangedIt = !base || !isSame(part, base, mine)
-    const theyChangedIt = !base || !isSame(part, base, theirs)
+  for (const part of parts) {
+    if (isSame([part], mine, theirs)) continue
+    const iChangedIt = !base || !isSame([part], base, mine)
+    const theyChangedIt = !base || !isSame([part], base, theirs)
     if (iChangedIt && theyChangedIt) clashes.push({ what: part.what, ...part.describe(mine, theirs) })
-    if (theyChangedIt && (!iChangedIt || keep === 'theirs')) {
-      Object.assign(value, Object.fromEntries(part.fields.map((field) => [field, theirs[field]])))
-    }
+    if (theyChangedIt && (!iChangedIt || keep === 'theirs')) for (const field of part.fields) value[field] = theirs[field]
   }
   return { value, clashes }
+}
+
+/** Step by step, because the words are often typed on a laptop while the photos are chosen and circled on a phone. */
+function mergeSteps(base: Step[] | undefined, mine: Step[], theirs: Step[], keep: Keep): { steps: Step[]; clashes: Difference[] } {
+  const clashes: Difference[] = []
+
+  // Which steps there are, and in which order, comes from the side that changed that.
+  const isMine = !base || order(base) !== order(mine)
+  const isTheirs = !base || order(base) !== order(theirs)
+  let way = isMine ? mine : theirs
+  const other = isMine ? theirs : mine
+  const isDropped = (step: Step) => {
+    const before = same(base ?? [], step)
+    return !same(way, step) && !(before && isSame(STEP_PARTS, before, step))
+  }
+  // Two different routes, or one without a step that the other side was still writing.
+  if (order(mine) !== order(theirs) && ((isMine && isTheirs) || other.some(isDropped))) {
+    clashes.push({ what: 'The way there', ...describeWays(mine, theirs) })
+    way = keep === 'mine' ? mine : theirs
+  }
+
+  const steps = way.map((step) => {
+    const [my, their] = [same(mine, step), same(theirs, step)]
+    if (!my || !their) return step
+    const merged = mergeParts(STEP_PARTS, same(base ?? [], step), my, their, keep)
+    // Its number on this page, where the front door is step 1.
+    const number = mine.indexOf(my) + 2
+    clashes.push(...merged.clashes.map(({ what, ...versions }) => ({ what: `${what} ${number}`, ...versions })))
+    return merged.value
+  })
+  return { steps, clashes }
+}
+
+function describeWays(...ways: [mine: Step[], theirs: Step[]]): Omit<Difference, 'what'> {
+  const [mine, theirs] = ways.map((steps, i) => {
+    const only = steps.filter((step) => step.text !== '' && !same(ways[1 - i]!, step)).map(({ text }) => quote(text))
+    const count = steps.length === 1 ? '1 step' : `${steps.length} steps`
+    return only.length === 0 ? count : `${count}, and only ${i === 0 ? 'here' : 'there'}: ${only.join(', ')}`
+  }) as [string, string]
+  return mine === theirs ? { mine: 'as on this device', theirs: 'other steps, or in another order' } : { mine, theirs }
 }
