@@ -31,12 +31,9 @@ export function PhotoTray({ title, hint, many, canAdd = true, isOff, onUse, onCl
   const [chosen, setChosen] = useState<string[]>([])
   const [error, setError] = useState('')
   const uses = photoUses(home)
-  const firstUnused = home.photos.find((photo) => !uses.has(photo.id))?.id
 
-  useEffect(() => {
-    dialog.current?.showModal()
-    dialog.current?.querySelector('[data-next]')?.scrollIntoView({ block: 'center' })
-  }, [])
+  // Always at the top, where most routes begin: a list that opens somewhere else leads to the wrong photo being tapped.
+  useEffect(() => dialog.current?.showModal(), [])
   // Closing it, rather than taking it away, puts the keyboard back where it was.
   const close = () => dialog.current?.close()
 
@@ -89,7 +86,7 @@ export function PhotoTray({ title, hint, many, canAdd = true, isOff, onUse, onCl
                 ? `, taken at ${new Date(photo.takenAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
                 : ''
             return (
-              <li key={photo.id} data-photo={photo.id} data-next={photo.id === firstUnused || undefined}>
+              <li key={photo.id} data-photo={photo.id}>
                 <button
                   type="button"
                   aria-pressed={many ? at >= 0 : undefined}

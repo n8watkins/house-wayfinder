@@ -66,6 +66,9 @@ test('maps a home from one walk, and the link leads there', { tag: '@desktop' },
   const tray = page.getByRole('dialog')
   for (const n of [2, 3, 4, 5, 6]) await tray.getByRole('button', { name: new RegExp(`^Photo ${n} of 6`) }).click()
   await tray.getByRole('button', { name: 'Use 5 photos' }).click()
+  const tip = page.getByText('Quicker than typing: tap the microphone on your keyboard and say it.')
+  if (project.name === 'phone') await expect(tip).toBeInViewport({ ratio: 1 })
+  else await expect(tip).toBeHidden()
   await expect(page.locator('.steps > li').nth(1)).toBeFocused() // the first one that needs words
   await page.getByRole('group', { name: 'Quick words for step 2' }).getByRole('button', { name: 'Go straight on' }).click()
   await expect(page.getByLabel('Directions for step 2')).toBeFocused()
@@ -384,6 +387,20 @@ test('photos added to a finished route go in before the place itself', async ({ 
   await expect(page.locator('.steps textarea')).toHaveCount(count + 1)
   await expect(last).toHaveValue(arrival)
   await expect(page.locator('.steps > li').nth(count)).toBeFocused() // the new one, after the front door and the others
+})
+
+test('the list of photos opens at the top, where every route begins', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  // Everything but the last photos is in use, and there is a new place to make a route for.
+  for (const picture of ['front', 'hall']) await manager.photo(home, picture)
+  await page.goto(`/homes/${home}`)
+  await page.getByText('Add a place').click()
+  await page.getByLabel('Something else').fill('Sump pump')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await place(page, 'Sump pump').click()
+  await expect(page.getByText('Quicker than typing')).toHaveCount(0) // said once, on an empty map
+  await page.getByRole('button', { name: 'Choose photos' }).click()
+  await expect(page.getByRole('dialog').getByRole('button', { name: /^Photo 1 of/ })).toBeInViewport()
 })
 
 test('photos without a date stay in the order they were chosen', async ({ signedIn: page, manager }) => {

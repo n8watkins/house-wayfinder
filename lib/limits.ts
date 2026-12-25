@@ -7,7 +7,7 @@ export const TEXT_LIMITS = {
   frontText: 160,
   floorName: 40,
   label: 48,
-  where: 90,
+  where: 120,
   notes: 700,
   step: 160,
   linkLabel: 60,

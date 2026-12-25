@@ -24,6 +24,8 @@ export function Steps({ place }: { place: Place }) {
   /** Steps taken out in a row, and where each one was. */
   const [removed, setRemoved] = useState<{ step: Step; at: number }[]>([])
   const [said, setSaid] = useState('')
+  /** Nothing has been written on this map yet, so this is the moment for the tip about dictating. */
+  const [isFirst] = useState(() => home.places.every((known) => known.steps.every(({ text }) => text === '')))
   const { steps } = place
   const room = COUNT_LIMITS.stepsPerPlace - steps.length
   // Once the last photo is circled, the way ends there. What is added after that belongs before it.
@@ -119,6 +121,7 @@ export function Steps({ place }: { place: Place }) {
               place={place}
               step={step}
               index={i}
+              tip={isFirst && i === 0}
               onChange={(changes) => change(step.id, changes)}
               onMove={(by, button) => move(i, by, button)}
               onRemove={() => remove(step, i)}
@@ -174,13 +177,14 @@ interface StepRowProps {
   place: Place
   step: Step
   index: number
+  tip: boolean
   onChange: (changes: Partial<Step>) => void
   onMove: (by: -1 | 1, button: HTMLElement) => void
   onRemove: () => void
   onChoosePhoto: () => void
 }
 
-function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto }: StepRowProps) {
+function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoosePhoto }: StepRowProps) {
   const { home } = useEditor()
   const row = useRef<HTMLLIElement>(null)
   const [opened, setOpened] = useState(false)
@@ -268,6 +272,7 @@ function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto
           onEnter={onEnter}
           placeholder={last ? 'What do they look for here?' : 'What do they do here?'}
         />
+        {tip && <p className="hint touch-only">Quicker than typing: tap the microphone on your keyboard and say it.</p>}
         {step.text === '' && (
           <div className="phrases" role="group" aria-label={`Quick words for step ${number}`}>
             {[...earlierWords(home, place, step.photoId), ...(last ? ON_ARRIVAL : ON_THE_WAY)].map((words) => (
