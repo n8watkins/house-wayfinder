@@ -36,7 +36,8 @@ export const managerEmail = (n: number) => `manager${n}@example.com`
 
 /** Talks to the server without a browser. Sign-in codes are counted per network, so every caller has its own. */
 export function connect(baseURL: string, network: string): Promise<APIRequestContext> {
-  return request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL, 'CF-Connecting-IP': network } })
+  // Shorter than a test may take, so a request that gets no answer is named.
+  return request.newContext({ baseURL, timeout: 15_000, extraHTTPHeaders: { Origin: baseURL, 'CF-Connecting-IP': network } })
 }
 
 export class Manager {
@@ -123,7 +124,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   quiet: [
     async ({ page, expectErrors }, use) => {
       const problems: string[] = []
-      page.on('console', (message) => ['error', 'warning'].includes(message.type()) && problems.push(message.text()))
+      page.on('console', (message) => {
+        // Playwright's recorder asks for pictures the page has already let go. That comes from no file of ours.
+        const isRecorder = !message.location().url && message.text().startsWith("Connecting to 'blob:")
+        if (['error', 'warning'].includes(message.type()) && !isRecorder) problems.push(message.text())
+      })
       page.on('pageerror', (error) => problems.push(String(error)))
       await use()
       if (!expectErrors) expect(problems).toEqual([])
