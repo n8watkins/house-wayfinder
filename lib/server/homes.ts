@@ -127,15 +127,15 @@ export async function createHome(db: D1Database, managerId: string, { id, ...inp
          ON CONFLICT (id) DO NOTHING`
       )
       .bind(id, managerId, input.name, input.contactName, input.contactPhone, now, COUNT_LIMITS.propertiesPerManager),
-    ...input.places.map(({ kind, label }, i) =>
-      db
-        .prepare(
-          `INSERT INTO places (property_id, id, kind, label, created_at, updated_at)
-           SELECT id, ?2, ?3, ?4, ?5, ?5 FROM properties WHERE id = ?1 AND manager_id = ?6 AND created_at = ?7`
-        )
-        // One millisecond apart keeps them in this order.
-        .bind(id, crypto.randomUUID(), kind, label, now + i, managerId, now)
-    ),
+    // One statement, so a second try at the very same moment finds the places there.
+    // One millisecond apart keeps them in this order.
+    db
+      .prepare(
+        `INSERT INTO places (property_id, id, kind, label, created_at, updated_at)
+         SELECT properties.id, value ->> 'id', value ->> 'kind', value ->> 'label', ?4 + key, ?4 + key FROM properties, json_each(?3)
+         WHERE properties.id = ?1 AND manager_id = ?2 AND properties.created_at = ?4 AND NOT EXISTS (SELECT 1 FROM places WHERE property_id = ?1)`
+      )
+      .bind(id, managerId, JSON.stringify(input.places.map((place) => ({ ...place, id: crypto.randomUUID() }))), now),
   ])
   if (created?.meta.changes === 0) {
     const known = await db.prepare('SELECT 1 FROM properties WHERE id = ? AND manager_id = ?').bind(id, managerId).first()

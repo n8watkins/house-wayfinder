@@ -92,10 +92,13 @@ describe('a lost answer', () => {
   })
 
   it('does not add a home twice', async () => {
-    const input = { id: randomUUID(), name: 'Maple', contactName: '', contactPhone: '', places: [{ kind: 'gas', label: 'Gas shutoff' }] }
+    const labels = ['Water shutoff', 'Gas shutoff', 'Boiler', 'Attic hatch']
+    const input = { id: randomUUID(), name: 'Maple', contactName: '', contactPhone: '', places: labels.map((label) => ({ kind: 'other', label })) }
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now()) // both within the same millisecond
     await elsewhere('POST', '/api/homes', input)
     await elsewhere('POST', '/api/homes', input)
-    expect((await readHome(input.id)).places).toHaveLength(1)
+    clock.mockRestore()
+    expect((await readHome(input.id)).places.map(({ label }) => label)).toEqual(labels)
   })
 })
 
