@@ -1,30 +1,25 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { createContext, use, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { useInBrowser } from '@/components/LocalTime'
-import { codeMessage, findCode } from '@/lib/guard'
-import { isPhone } from '@/lib/text'
+import { codeMessage, findCode, withoutCode } from '@/lib/guard'
+import { cleanLine, isPhone } from '@/lib/text'
 
 /** Says why a text can't be saved, or null if it can. */
-export type TextCheck = (text: string) => string | null
-
-/** Refuses anything that looks like an alarm, door or Wi-Fi code. `about` is what the text describes. */
-export function noCodes(about = ''): TextCheck {
-  return (text) => {
-    const hit = findCode(text, about)
-    return hit && codeMessage(hit.found)
-  }
-}
+type TextCheck = (text: string) => string | null
 
 export const notEmpty =
   (message: string): TextCheck =>
   (text) =>
-    text.trim() === '' ? message : noCodes()(text)
+    text.trim() === '' ? message : null
 
 export const phoneNumber: TextCheck = (text) =>
-  text.trim() === '' || isPhone(text.trim()) ? null : 'That does not look like a phone number yet. It is saved once it does.'
+  text.trim() === '' || isPhone(cleanLine(text)) ? null : 'Finish the phone number, or leave it empty. It is not saved yet.'
 
-type Native = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value' | 'onKeyDown'>
+/** Told when a box starts and stops holding text that isn't saved. Never told the text. */
+export const OnRefused = createContext<(box: string, refused: boolean) => void>(() => {})
+
+type Native = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'about' | 'onChange' | 'value' | 'onKeyDown'>
 
 interface FieldProps extends Native {
   label: ReactNode
@@ -32,6 +27,9 @@ interface FieldProps extends Native {
   hideLabel?: boolean
   value: string
   onChange: (value: string) => void
+  /** What the text is about, for the code guard. Null for a phone number, which it would take for a code. */
+  about?: string | null
+  /** Anything else that has to be right. */
   check?: TextCheck
   hint?: ReactNode
   /** Several lines. Otherwise long text still wraps, but Enter means "done". */
@@ -40,22 +38,35 @@ interface FieldProps extends Native {
 }
 
 /**
- * Every box a manager types in. Text that fails the check stays in the box, and
- * nowhere else: it isn't saved, not even on this device. The sentences around it
- * are, or else what was there before this edit, so half a code doesn't stay behind.
+ * Every box a manager types in. Text that looks like a code, or that `check`
+ * turns down, stays in the box and nowhere else: it isn't saved, not even on
+ * this device. The sentences around a code are.
  */
-export function Field({ label, hideLabel, value, onChange, check = noCodes(), hint, lines, onEnter, ...native }: FieldProps) {
+export function Field({ label, hideLabel, value, onChange, about, check, hint, lines, onEnter, ...native }: FieldProps) {
   const id = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   const inBrowser = useInBrowser()
   const before = useRef(value)
-  const [refused, setRefused] = useState<{ text: string; why: string } | null>(null)
+  const [typing, setTyping] = useState(false)
+  /** The text that can't be saved, and what was kept of it. */
+  const [turnedDown, setTurnedDown] = useState<{ text: string; why: string; kept: string } | null>(null)
+  // Something else has filled the box since, such as a tap on a quick word.
+  const refused = turnedDown?.kept === value ? turnedDown : null
 
   const edit = (text: string) => {
-    const why = check(text)
-    setRefused(why === null ? null : { text, why })
-    onChange(why === null ? text : sentencesThatPass(text, check) || before.current)
+    const unfinished = check?.(text) ?? null
+    const code = unfinished !== null || about === null ? null : findCode(text, about)
+    const why = unfinished ?? (code && codeMessage(code.found))
+    const kept = unfinished !== null ? before.current : code ? withoutCode(text, about ?? undefined) || earlier(code.found) : text
+    setTurnedDown(why === null ? null : { text, why, kept })
+    onChange(kept)
   }
+
+  /** What was there before this edit, unless that already held the code. */
+  const earlier = (found: string) => (before.current.toLowerCase().includes(found.toLowerCase()) && !check?.('') ? '' : before.current)
+
+  // A form with a refused box doesn't send: the browser points at the box and says why.
+  useEffect(() => box.current?.setCustomValidity(refused?.why ?? ''), [refused])
 
   const shown = refused?.text ?? value
   useEffect(() => {
@@ -96,29 +107,48 @@ export function Field({ label, hideLabel, value, onChange, check = noCodes(), hi
         aria-describedby={`${id}-hint ${id}-error`}
         onFocus={() => {
           before.current = value
+          setTyping(true)
         }}
+        onBlur={() => setTyping(false)}
         onKeyDown={onKeyDown}
         onChange={(event) => edit(lines ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '))}
       />
+      {native.maxLength !== undefined && shown.length >= native.maxLength && (
+        <p className="hint" role="status">
+          That is as long as it can be. Anything after it was left out.
+        </p>
+      )}
       <div id={`${id}-error`} role="alert">
-        {refused && <Refusal key={refused.text} why={refused.why} />}
+        {refused && <Refusal key={refused.text} box={id} why={refused.why} typing={typing} />}
       </div>
     </div>
   )
 }
 
-function sentencesThatPass(text: string, check: TextCheck): string {
-  let kept = ''
-  for (const sentence of text.match(/[^.!?\n]+[.!?\n]*\s*/g) ?? []) if (check(kept + sentence) === null) kept += sentence
-  return kept.trim()
-}
-
 /** Waits for a pause in typing, so "1200" isn't called a code on the way to "1200 amps". */
-function Refusal({ why }: { why: string }) {
+function Refusal({ box, why, typing }: { box: string; why: string; typing: boolean }) {
   const [paused, setPaused] = useState(false)
   useEffect(() => {
     const timer = setTimeout(() => setPaused(true), 700)
     return () => clearTimeout(timer)
   }, [])
-  return paused && <p className="error">{why}</p>
+
+  const isShown = paused || !typing
+  const onRefused = use(OnRefused)
+  useEffect(() => {
+    if (!isShown) return
+    onRefused(box, true)
+    return () => onRefused(box, false)
+  }, [onRefused, box, isShown])
+
+  return (
+    isShown && (
+      <p className="error" ref={intoView}>
+        {why}
+      </p>
+    )
+  )
 }
+
+/** It appears under the box, which can be behind the bar at the bottom. */
+const intoView = (message: HTMLElement | null) => message?.scrollIntoView({ block: 'nearest' })

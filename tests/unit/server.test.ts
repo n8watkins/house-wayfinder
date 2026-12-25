@@ -4,7 +4,7 @@ import { createNonce, managerPolicy, staticSecurityHeaders } from '@/lib/securit
 import { cacheName, linkToken, sha256Hex, TOKEN_PATTERN } from '@/lib/security/token'
 import { redact } from '@/lib/log'
 import { isManager } from '@/lib/server/auth'
-import { clientIp } from '@/lib/server/client-ip'
+import { clientNetwork } from '@/lib/server/client-network'
 import { sendSignInCode } from '@/lib/server/email'
 import { isSameOrigin, readBytes } from '@/lib/server/http'
 import { readLink, readPlace } from '@/lib/server/input'
@@ -51,7 +51,7 @@ describe('what the server accepts', () => {
       await expect(readPlace(json({ ...PLACE, ...change }))).rejects.toMatchObject({ code: 'looks_like_code', details: { field } })
     }
     await expect(readPlace(json({ ...PLACE, kind: 'alarm', label: 'Keypad', notes: '4821 turns it off' }))).rejects.toMatchObject({ code: 'looks_like_code' })
-    await expect(readLink(json({ label: 'Sam, gate 4821', days: 7, includeAlarm: false }))).rejects.toMatchObject({ code: 'looks_like_code' })
+    await expect(readLink(json({ id: crypto.randomUUID(), label: 'Sam, gate 4821', days: 7, includeAlarm: false }))).rejects.toMatchObject({ code: 'looks_like_code' })
   })
 
   it('cleans and measures text', async () => {
@@ -66,9 +66,10 @@ describe('what the server accepts', () => {
   })
 
   it('ends a link that shows the alarm within 30 days, and every link some day', async () => {
-    expect(await readLink(json({ label: '', days: 365, includeAlarm: false }))).toMatchObject({ days: 365 })
-    await expect(readLink(json({ label: '', days: 365, includeAlarm: true }))).rejects.toMatchObject({ code: 'bad_request' })
-    await expect(readLink(json({ label: '', days: 9999, includeAlarm: false }))).rejects.toMatchObject({ code: 'bad_request' })
+    const link = { id: crypto.randomUUID(), label: '', days: 365, includeAlarm: false }
+    expect(await readLink(json(link))).toEqual(link)
+    await expect(readLink(json({ ...link, includeAlarm: true }))).rejects.toMatchObject({ code: 'bad_request' })
+    await expect(readLink(json({ ...link, days: 9999 }))).rejects.toMatchObject({ code: 'bad_request' })
   })
 
   it('stops reading a body that is too large, whatever it said its size was', async () => {
@@ -113,13 +114,20 @@ describe('secrets and people', () => {
   })
 
   it('believes only Cloudflare about who is calling', () => {
-    const ip = (headers: Record<string, string>) => clientIp(new Request('https://x.example', { headers }))
-    expect(ip({ 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '1.2.3.4' })).toBe('203.0.113.9')
-    expect(ip({ 'x-forwarded-for': '1.2.3.4' })).toBe('unknown')
+    const network = (headers: Record<string, string>) => clientNetwork(new Request('https://x.example', { headers }))
+    expect(network({ 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '1.2.3.4' })).toBe('203.0.113.9')
+    expect(network({ 'x-forwarded-for': '1.2.3.4' })).toBe('unknown')
   })
 
-  it('logs codes and counts, never content', () => {
-    expect(redact({ route: '/s/[token]', count: 2, note: 'behind the furnace', code: 'x'.repeat(60) } as never)).toEqual({ route: '/s/[token]', count: 2 })
+  it('counts all addresses of one home or phone as one', () => {
+    const network = (ip: string) => clientNetwork(new Request('https://x.example', { headers: { 'cf-connecting-ip': ip } }))
+    for (const ip of ['2001:db8:12:34::1', '2001:0DB8:0012:0034:a1b2:c3d4:e5f6:0718', '2001:db8:12:34:ffff::']) expect(network(ip)).toBe('2001:db8:12:34')
+    expect(network('2001:db8::5')).toBe('2001:db8:0:0')
+    expect(network('2001:db8:12:35::1')).not.toBe(network('2001:db8:12:34::1'))
+  })
+
+  it('logs routes and names of errors, never content', () => {
+    expect(redact({ route: '/s/[token]', note: 'behind the furnace', code: 'x'.repeat(60) } as never)).toEqual({ route: '/s/[token]' })
   })
 
   it('locks down every page', () => {

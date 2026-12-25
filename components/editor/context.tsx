@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, use, useSyncExternalStore, type ComponentProps } from 'react'
-import type { HomeStore } from '@/lib/client/home-store'
+import type { HomeState, HomeStore } from '@/lib/client/home-store'
 import type { Target } from '@/lib/readiness'
 
 interface EditorValue {
@@ -19,6 +19,9 @@ export function useEditor() {
   const state = useSyncExternalStore(editor.store.subscribe, editor.store.getState, editor.store.getState)
   return { ...editor, ...state }
 }
+
+/** The problems with what the overview shows about the home itself, by key. */
+export const aboutHome = (problems: HomeState['problems']): string[] => Object.keys(problems).filter((key) => key.split(':')[0] === 'home')
 
 /** Each part of the editor has an address, so Back, reload and bookmarks work. */
 export function addressOf(homeId: string, to: Target): string {

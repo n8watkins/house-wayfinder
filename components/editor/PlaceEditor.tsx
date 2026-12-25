@@ -1,24 +1,26 @@
 'use client'
 
 import { Confirm } from '@/components/Confirm'
-import { Field, noCodes, notEmpty } from '@/components/Field'
+import { Field, notEmpty } from '@/components/Field'
 import { Sign } from '@/components/Icon'
 import { useInBrowser } from '@/components/LocalTime'
-import { KIND_INFO } from '@/lib/kinds'
+import { placeKey } from '@/lib/client/home-store'
+import { aboutPlace, KIND_INFO, KINDS } from '@/lib/kinds'
 import { TEXT_LIMITS } from '@/lib/limits'
 import type { Place } from '@/lib/model'
 import { nextPlace } from '@/lib/readiness'
+import { Choice } from './Choice'
 import { Go, useEditor } from './context'
 import { Steps } from './Steps'
 
 /** One place: where it is in a line, the way there, and what to do on arrival. */
 export function PlaceEditor({ place }: { place: Place }) {
-  const { home, store, problems, go } = useEditor()
+  const { home, store, go } = useEditor()
   const inBrowser = useInBrowser()
   const info = KIND_INFO[place.kind]
-  const check = noCodes(`${info.name} ${place.label}`)
-  const problem = problems[place.id]
+  const about = aboutPlace(place)
   const next = nextPlace(home, place.id)
+  const isStarted = place.absent || place.steps.length > 0
   const floor = home.floors.find(({ id }) => id === place.pin?.floorId)
 
   return (
@@ -28,27 +30,7 @@ export function PlaceEditor({ place }: { place: Place }) {
         {place.label}
       </h1>
 
-      {problem && problem.theirs === undefined && (
-        <p className="error" role="alert">
-          {problem.message}
-        </p>
-      )}
-      {problem && problem.theirs !== undefined && (
-        <div className="confirm" role="alert">
-          <p>
-            {problem.theirs ? 'This place was changed somewhere else, so there are two versions.' : 'This place was deleted somewhere else.'} Your
-            changes are kept on this device until you choose.
-          </p>
-          <div className="buttons">
-            <button type="button" className="button primary" onClick={() => store.settle(place.id, 'mine')}>
-              Keep mine
-            </button>
-            <button type="button" className="button" onClick={() => store.settle(place.id, 'theirs')}>
-              {problem.theirs ? 'Use the other version' : 'Delete it here too'}
-            </button>
-          </div>
-        </div>
-      )}
+      <Choice about={placeKey(place.id)} what="This place" />
 
       {place.kind === 'alarm' && (
         <p className="warning">
@@ -72,7 +54,7 @@ export function PlaceEditor({ place }: { place: Place }) {
             hint="This is the first thing they read."
             value={place.where}
             onChange={(where) => store.changePlace(place.id, { where })}
-            check={check}
+            about={about}
             maxLength={TEXT_LIMITS.where}
             placeholder={info.whereExample}
           />
@@ -80,16 +62,17 @@ export function PlaceEditor({ place }: { place: Place }) {
           <section>
             <Field
               label="What should they do there?"
-              hint="How it turns, what tool it needs, what not to touch."
+              hint={info.notesHint}
               lines
               value={place.notes}
               onChange={(notes) => store.changePlace(place.id, { notes })}
-              check={check}
+              about={about}
               maxLength={TEXT_LIMITS.notes}
               placeholder={info.notesExample}
             />
             <p className="warning">
-              Never write alarm, door, gate or lockbox codes here. Anyone with the link could read them. Give codes by phone instead.
+              Never write alarm, door, gate or lockbox codes here, or where a key is hidden. Anyone with the link could read it. Say those by phone
+              instead.
             </p>
           </section>
           <p>
@@ -99,20 +82,20 @@ export function PlaceEditor({ place }: { place: Place }) {
         </>
       )}
 
-      <div className="finish">
+      <div className={isStarted ? 'finish stays' : 'finish'}>
         {next ? (
-          <Go to={{ view: 'place', id: next.id }} className="button primary">
-            Next: {next.label}
+          <Go to={{ view: 'place', id: next.id }} className={isStarted ? 'button primary' : 'button'}>
+            {isStarted ? 'Next' : 'Skip for now'}: {next.label}
           </Go>
         ) : (
-          <Go to={{ view: 'share' }} className="button primary">
+          <Go to={{ view: 'share' }} className={isStarted ? 'button primary' : 'button'}>
             Check and share
           </Go>
         )}
       </div>
 
       <details>
-        <summary>Rename or delete this place</summary>
+        <summary>Rename, change or delete this place</summary>
         <Field
           label="Name on the map"
           value={place.label}
@@ -120,6 +103,18 @@ export function PlaceEditor({ place }: { place: Place }) {
           check={notEmpty('It needs a name.')}
           maxLength={TEXT_LIMITS.label}
         />
+        <fieldset>
+          <legend>What is it?</legend>
+          <p className="hint">Water, gas and electrical come first on every link. An alarm stays off links unless you include it.</p>
+          <div className="choices">
+            {KINDS.map((kind) => (
+              <label key={kind}>
+                <input type="radio" name="kind" checked={place.kind === kind} onChange={() => store.changePlace(place.id, { kind, absent: false })} />
+                <span>{KIND_INFO[kind].name}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <Confirm
           label="Delete this place"
           question={`Delete ${place.label} and its directions? The photos stay with this home.`}

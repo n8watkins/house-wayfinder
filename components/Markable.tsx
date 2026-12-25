@@ -21,18 +21,19 @@ export function moved(at: Point | null, x: number, y: number): Point {
 
 interface MarkableProps {
   photo: Photo
-  src: string
+  picture: ReactNode
   /** Says what a tap does, for someone who can't see the picture. */
   label: string
-  /** What the mark is called: "Ring" or "Pin". */
+  /** What the mark is called: "Circle" or "Pin". */
   name: string
+  autoFocus?: boolean
   mark: Point | null
   onMark: (at: Point) => void
   children: ReactNode
 }
 
 /** A picture that takes one mark: tap the spot, or move it with the arrow keys. `children` draws what is on it. */
-export function Markable({ photo, src, label, name, mark, onMark, children }: MarkableProps) {
+export function Markable({ photo, picture, label, name, autoFocus, mark, onMark, children }: MarkableProps) {
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
     // Enter and Space also "click", with no position: start in the middle.
     if (event.detail === 0) return onMark(mark ?? MIDDLE)
@@ -50,9 +51,9 @@ export function Markable({ photo, src, label, name, mark, onMark, children }: Ma
 
   return (
     <>
-      <button type="button" className="markable" aria-label={label} onClick={onClick} onKeyDown={onKeyDown}>
-        {/* The size is known before the picture arrives, so nothing jumps. */}
-        <img src={src} alt="" width={photo.width} height={photo.height} />
+      <button type="button" className="markable" aria-label={label} autoFocus={autoFocus} onClick={onClick} onKeyDown={onKeyDown}>
+        {picture}
+        {/* It has the photo's exact shape, so nothing jumps, and a tap is right, before the picture arrives. */}
         <svg viewBox={`0 0 ${photo.width} ${photo.height}`} aria-hidden="true">
           {children}
         </svg>

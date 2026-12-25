@@ -55,7 +55,8 @@ CREATE TABLE photos (
   id TEXT NOT NULL,
   width INTEGER NOT NULL,
   height INTEGER NOT NULL,
-  -- When the camera took it: only used to list photos in walking order.
+  -- When the camera took it, and when it was chosen: only used to list photos in
+  -- walking order.
   taken_at INTEGER,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (property_id, id)

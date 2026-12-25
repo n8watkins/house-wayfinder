@@ -1,103 +1,136 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { Field, noCodes } from '@/components/Field'
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
+import { Field } from '@/components/Field'
 import { Markable } from '@/components/Markable'
 import { Ring } from '@/components/Marks'
-import { KIND_INFO } from '@/lib/kinds'
+import { aboutPlace } from '@/lib/kinds'
 import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
 import { DEFAULT_FRONT_TEXT, type Place, type Step } from '@/lib/model'
 import { earlierWords, stepsFromPhotos } from '@/lib/routes'
 import { Go, useEditor } from './context'
 import { PhotoTray } from './PhotoTray'
+import { Picture } from './Picture'
 
 const ON_THE_WAY = ['Go in', 'Go straight on', 'Turn left', 'Turn right', 'Go through this door', 'Go downstairs', 'Go upstairs']
-const ON_ARRIVAL = ['Open this door', 'It is on this wall', 'It is in the ring']
+const ON_ARRIVAL = ['Open this door', 'It is on this wall', 'It is in the circle']
 
 /** The way to a place: the front door, then one photo and one line at a time. The last step is the place itself. */
 export function Steps({ place }: { place: Place }) {
   const { home, store } = useEditor()
   /** What the photo tray is open for: more steps, or a new photo for one step. */
   const [choosing, setChoosing] = useState<'more' | { step: string } | null>(null)
-  const [removed, setRemoved] = useState<{ step: Step; at: number } | null>(null)
+  /** Steps taken out in a row, and where each one was. */
+  const [removed, setRemoved] = useState<{ step: Step; at: number }[]>([])
   const [said, setSaid] = useState('')
   const { steps } = place
   const room = COUNT_LIMITS.stepsPerPlace - steps.length
+  // Once the last photo is circled, the way ends there. What is added after that belongs before it.
+  const isFinished = Boolean(steps.at(-1)?.mark)
+
+  /** The step to go to once it is on the page and the tray is out of the way. */
+  const arriving = useRef<string | null>(null)
+  useEffect(() => {
+    const row = choosing ? null : document.getElementById(`step-${arriving.current}`)
+    if (!row) return
+    arriving.current = null
+    row.scrollIntoView()
+    // Its photo says what to write. Without one, writing is all there is to do.
+    const target = row.querySelector('.thumb:not(.none), .markable') ? row : row.querySelector('textarea')
+    target?.focus({ preventScroll: true })
+  }, [steps, choosing])
 
   const setSteps = (next: Step[]) => store.changePlace(place.id, { steps: next })
   const change = (id: string, changes: Partial<Step>) =>
     setSteps(steps.map((step) => (step.id === id ? { ...step, ...changes } : step)))
 
-  const move = (from: number, by: -1 | 1) => {
+  const move = (from: number, by: -1 | 1, button: HTMLElement) => {
     const next = [...steps]
     next.splice(from + by, 0, ...next.splice(from, 1))
-    setSteps(next)
-    setSaid(`Moved to step ${from + by + 2} of ${steps.length + 1}`)
+    const before = button.getBoundingClientRect().top
+    flushSync(() => {
+      setSteps(next)
+      setRemoved([])
+      setSaid(`Moved to step ${from + by + 2} of ${steps.length + 1}`)
+    })
+    // The button stays under the finger, so a second tap moves the same step again.
+    window.scrollBy(0, button.getBoundingClientRect().top - before)
   }
 
   const remove = (step: Step, at: number) => {
     setSteps(steps.filter(({ id }) => id !== step.id))
-    setRemoved({ step, at })
+    setRemoved([...removed, { step, at }])
   }
 
   const undo = () => {
-    if (removed) setSteps([...steps.slice(0, removed.at), removed.step, ...steps.slice(removed.at)])
-    setRemoved(null)
+    setSteps(removed.reduceRight((list, { step, at }) => [...list.slice(0, at), step, ...list.slice(at)], steps))
+    setRemoved([])
+    arriving.current = removed.at(-1)?.step.id ?? null
+  }
+
+  const add = (more: Step[]) => {
+    const at = isFinished ? steps.length - 1 : steps.length
+    setSteps([...steps.slice(0, at), ...more, ...steps.slice(at)])
+    setRemoved([])
+    arriving.current = more[0]?.id ?? null
   }
 
   const onUse = (photoIds: string[]) => {
-    if (choosing === 'more') {
-      setRemoved(null)
-      setSteps([...steps, ...stepsFromPhotos(home, photoIds)])
-    } else if (choosing) {
-      change(choosing.step, { photoId: photoIds[0] ?? null, mark: null })
-    }
+    if (choosing === 'more') add(stepsFromPhotos(home, photoIds))
+    else if (choosing) change(choosing.step, { photoId: photoIds[0] ?? null, mark: null })
   }
+
+  const undoAt = Math.min(removed.at(-1)?.at ?? -1, steps.length)
+  const undoRow = (
+    <li className="undo">
+      <span role="status">{removed.length === 1 ? 'Step removed.' : `${removed.length} steps removed.`}</span>{' '}
+      <button type="button" className="text" autoFocus onClick={undo}>
+        Undo
+      </button>
+    </li>
+  )
 
   const front = home.photos.find((photo) => photo.id === home.frontPhotoId)
 
   return (
     <section aria-labelledby="steps-title">
       <h2 id="steps-title">The way there</h2>
+      <p className="hint">No codes and no hidden keys: anyone with the link can read this. Give those by phone.</p>
       <ol className="steps">
         <li className="step front">
           <span className="number">1</span>
           {front ? (
-            <img className="thumb" src={store.photoUrl(front.id, 'small')} alt="" width={front.width} height={front.height} />
+            <Picture className="thumb" photo={front} size="small" />
           ) : (
             <span className="thumb none">No photo</span>
           )}
           <p>
             {home.frontText || DEFAULT_FRONT_TEXT}{' '}
             <span className="hint">
-              Every place starts here. <Go to={{ view: 'overview' }}>Change</Go>
+              Every route starts here. <Go to={{ view: 'overview' }}>Change</Go>
             </span>
           </p>
         </li>
         {steps.map((step, i) => (
-          <StepRow
-            key={step.id}
-            place={place}
-            step={step}
-            index={i}
-            onChange={(changes) => change(step.id, changes)}
-            onMove={(by) => move(i, by)}
-            onRemove={() => remove(step, i)}
-            onChoosePhoto={() => setChoosing({ step: step.id })}
-          />
+          <Fragment key={step.id}>
+            {i === undoAt && undoRow}
+            <StepRow
+              place={place}
+              step={step}
+              index={i}
+              onChange={(changes) => change(step.id, changes)}
+              onMove={(by, button) => move(i, by, button)}
+              onRemove={() => remove(step, i)}
+              onChoosePhoto={() => setChoosing({ step: step.id })}
+            />
+          </Fragment>
         ))}
+        {undoAt === steps.length && undoRow}
       </ol>
       <p className="unseen" aria-live="polite">
         {said}
       </p>
-      {removed && (
-        <p className="undo" role="status">
-          Step removed.{' '}
-          <button type="button" className="text" onClick={undo}>
-            Undo
-          </button>
-        </p>
-      )}
       {steps.length === 0 && (
         <p>Choose the photos that lead from the front door to the {place.label.toLowerCase()}, in the order you walk.</p>
       )}
@@ -109,7 +142,7 @@ export function Steps({ place }: { place: Place }) {
           <button
             type="button"
             className="text"
-            onClick={() => setSteps([...steps, { id: crypto.randomUUID(), text: '', photoId: null, mark: null }])}
+            onClick={() => add([{ id: crypto.randomUUID(), text: '', photoId: null, mark: null }])}
           >
             Add a step without a photo
           </button>
@@ -119,9 +152,12 @@ export function Steps({ place }: { place: Place }) {
         <PhotoTray
           title={choosing === 'more' ? `To the ${place.label.toLowerCase()}` : 'Choose another photo'}
           hint={
-            choosing === 'more' && (
+            choosing === 'more' &&
+            (isFinished ? (
+              <>These go in just before the last photo, the one of the {place.label.toLowerCase()}. You can move them afterwards.</>
+            ) : (
               <>Tap the photos in the order you walk. The last one should show the {place.label.toLowerCase()} itself.</>
-            )
+            ))
           }
           many={choosing === 'more' ? { use: useLabel, max: room } : undefined}
           onUse={onUse}
@@ -139,13 +175,13 @@ interface StepRowProps {
   step: Step
   index: number
   onChange: (changes: Partial<Step>) => void
-  onMove: (by: -1 | 1) => void
+  onMove: (by: -1 | 1, button: HTMLElement) => void
   onRemove: () => void
   onChoosePhoto: () => void
 }
 
 function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto }: StepRowProps) {
-  const { home, store } = useEditor()
+  const { home } = useEditor()
   const row = useRef<HTMLLIElement>(null)
   const [opened, setOpened] = useState(false)
   const last = index === place.steps.length - 1
@@ -161,6 +197,15 @@ function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto
     box?.focus()
   }
 
+  const tapMove = (by: -1 | 1) => (event: MouseEvent<HTMLButtonElement>) => {
+    if (by === -1 ? index > 0 : !last) onMove(by, event.currentTarget)
+  }
+
+  const removeMark = () => {
+    onChange({ mark: null })
+    row.current?.querySelector<HTMLElement>('.markable')?.focus({ preventScroll: true })
+  }
+
   /** A phone's "next" key goes on to the next step's box. */
   const onEnter = (box: HTMLTextAreaElement) => {
     const next = row.current?.nextElementSibling?.querySelector('textarea')
@@ -169,15 +214,16 @@ function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto
   }
 
   return (
-    <li className={large && photo ? 'step large' : 'step'} ref={row}>
+    <li className={large && photo ? 'step large' : 'step'} id={`step-${step.id}`} tabIndex={-1} ref={row}>
       <span className="number">{number}</span>
       {last && <p className={`arrived ${place.kind}`}>This is it: {place.label}</p>}
       {photo && large && (
         <Markable
           photo={photo}
-          src={store.photoUrl(photo.id, 'full')}
-          label={`Photo for step ${number}. Tap the exact spot to ring it, or use the arrow keys.`}
-          name="Ring"
+          picture={<Picture photo={photo} size="full" />}
+          label={`Photo for step ${number}. Tap the exact spot to circle it, or use the arrow keys.`}
+          name="Circle"
+          autoFocus={opened}
           mark={step.mark}
           onMark={(mark) => onChange({ mark })}
         >
@@ -185,8 +231,8 @@ function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto
         </Markable>
       )}
       {photo && !large && (
-        <button type="button" className="thumb" aria-label={`Open the photo for step ${number} to ring a spot`} onClick={() => setOpened(true)}>
-          <img src={store.photoUrl(photo.id, 'small')} alt="" width={photo.width} height={photo.height} />
+        <button type="button" className="thumb" aria-label={`Open the photo for step ${number} to circle a spot`} onClick={() => setOpened(true)}>
+          <Picture photo={photo} size="small" />
           <svg viewBox={`0 0 ${photo.width} ${photo.height}`} aria-hidden="true">
             {ring}
           </svg>
@@ -194,26 +240,29 @@ function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto
       )}
       {step.photoId && !photo && (
         <button type="button" className="thumb none" onClick={onChoosePhoto}>
-          Photo missing. Choose it again
+          Photo not here yet
         </button>
       )}
       {photo && large && (
         <p className="hint">
-          {step.mark ? 'Ring placed. Tap somewhere else to move it.' : last ? 'Tap the exact spot on the photo.' : 'Tap what they should look for.'}{' '}
+          {step.mark ? 'Circle placed. Tap somewhere else to move it.' : last ? 'Tap the exact spot on the photo.' : 'Tap what they should look for.'}{' '}
           {step.mark && (
-            <button type="button" className="text" onClick={() => onChange({ mark: null })}>
-              Remove ring
+            <button type="button" className="text" onClick={removeMark}>
+              Remove circle
             </button>
           )}
         </p>
       )}
       <div className="words">
+        {step.photoId && !photo && (
+          <p className="hint">If you added this photo on another phone, open this home there while it has signal. Otherwise choose it again.</p>
+        )}
         <Field
           label={`Directions for step ${number}`}
           hideLabel
           value={step.text}
           onChange={(text) => onChange({ text })}
-          check={noCodes(`${KIND_INFO[place.kind].name} ${place.label}`)}
+          about={aboutPlace(place)}
           maxLength={TEXT_LIMITS.step}
           enterKeyHint="next"
           onEnter={onEnter}
@@ -231,15 +280,15 @@ function StepRow({ place, step, index, onChange, onMove, onRemove, onChoosePhoto
       </div>
       <div className="tools">
         {/* Not "disabled": that would drop the keyboard's place in the page at the top of the list. */}
-        <button type="button" aria-label={`Move step ${number} up`} aria-disabled={index === 0} onClick={() => index > 0 && onMove(-1)}>
+        <button type="button" aria-label={`Move step ${number} up`} aria-disabled={index === 0} onClick={tapMove(-1)}>
           Up
         </button>
-        <button type="button" aria-label={`Move step ${number} down`} aria-disabled={last} onClick={() => !last && onMove(1)}>
+        <button type="button" aria-label={`Move step ${number} down`} aria-disabled={last} onClick={tapMove(1)}>
           Down
         </button>
         {photo && !last && (
-          <button type="button" aria-expanded={opened} aria-label={`Ring a spot on photo ${number}`} onClick={() => setOpened(!opened)}>
-            Ring
+          <button type="button" aria-expanded={opened} aria-label={`Circle a spot on photo ${number}`} onClick={() => setOpened(!opened)}>
+            Circle
           </button>
         )}
         <button type="button" aria-label={`${step.photoId ? 'Swap' : 'Add'} the photo for step ${number}`} onClick={onChoosePhoto}>

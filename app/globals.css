@@ -74,7 +74,7 @@ section > * + *, form > * + *, .stage > * + *, .guide > * + *, details > * + * {
 .primary:hover, .danger:hover { background: #333; }
 .button:disabled, .button:has(:disabled) { border-color: #767676; color: #595959; background: #ececec; cursor: default; }
 .text { min-height: 2.75rem; padding: 0.25rem 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 0.15em; }
-p .text { min-height: 0; padding: 0; }
+p .text { display: inline-block; min-height: 0; padding: 0.625rem 0; }
 /* The real file input covers its label, so a tap, a drop and the keyboard all reach it. */
 .button input[type='file'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .button:has(input:focus-visible) { outline: 3px solid #000; outline-offset: 3px; }
@@ -116,11 +116,14 @@ p .text { min-height: 0; padding: 0; }
 .tick input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; accent-color: #000; }
 summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: pointer; }
 
-.error { margin-top: 0.5rem; padding: 0.625rem 0.75rem; border: 3px solid #000; border-radius: 0.5rem; font-weight: 600; line-height: 1.35; }
+/* Its bottom margin keeps it clear of the bar at the bottom when it scrolls into view. */
+.error { margin-top: 0.5rem; scroll-margin-bottom: 6rem; padding: 0.625rem 0.75rem; border: 3px solid #000; border-radius: 0.5rem; font-weight: 600; line-height: 1.35; }
 .warning { padding: 0.125rem 0 0.125rem 0.75rem; border-left: 0.375rem solid #000; line-height: 1.4; }
 .warning li { margin-top: 0.375rem; font-weight: 600; }
 .confirm { padding: 1rem; border: 3px solid #000; border-radius: var(--round); }
 .confirm > * + * { margin-top: 0.75rem; }
+.versions li + li { margin-top: 0.375rem; }
+.still-here { padding: 0.75rem 1rem; border-left: 0.375rem solid #000; }
 
 /* ---- A home ---- */
 
@@ -133,16 +136,16 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .guide li { position: relative; padding-left: 1.75rem; counter-increment: guide; }
 .guide li::before { content: counter(guide) '.'; position: absolute; left: 0; font-weight: 800; }
 .guide li + li { margin-top: 0.5rem; }
-.front-door { display: flex; align-items: center; gap: 1rem; }
+.front-door { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 .front-door img { width: 9rem; border-radius: 0.5rem; }
 
 .badge { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 0.625rem; background: var(--sign); }
 .badge svg { width: 1.75rem; height: 1.75rem; fill: var(--ink); }
 .places-list li + li, .homes li + li { margin-top: 0.5rem; }
-.places-list a, .homes a { display: flex; align-items: center; gap: 0.75rem; min-height: 4rem; padding: 0.5rem 0.75rem; border: 2px solid #000; border-radius: var(--round); line-height: 1.25; text-decoration: none; }
+.places-list a, .homes a { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; min-height: 4rem; padding: 0.5rem 0.75rem; border: 2px solid #000; border-radius: var(--round); line-height: 1.25; text-decoration: none; }
 .places-list a:hover, .homes a:hover, .places-list [aria-current] { background: #ececec; }
 .places-list [aria-current] { outline: 2px solid #000; }
-.places-list a > span:nth-child(2) { flex: 1; min-width: 0; }
+.places-list a > span:nth-child(2) { flex: 1 1 9rem; min-width: 0; }
 .places-list b, .places-list b + span, .homes b, .homes span { display: block; }
 .places-list b + span, .homes span { font-size: 0.9375rem; color: var(--quiet); }
 /* Dashed means "not on the map", here and on the page people open. */
@@ -162,22 +165,31 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .step:not(.large):not(:has(.thumb)) { padding-left: 2.25rem; }
 .step:not(.large):not(:has(.thumb)) > .number { left: 0; }
 .thumb { position: relative; display: block; width: 5.5rem; padding: 0; border: 0; border-radius: 0.375rem; overflow: hidden; background: var(--wait); }
-.thumb img { display: block; width: 100%; }
-.thumb svg, .markable svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The drawing holds the photo's shape, with or without the photo. */
+.thumb svg, .markable svg { position: relative; z-index: 1; display: block; width: 100%; }
+.thumb img, .markable img { position: absolute; inset: 0; width: 100%; height: 100%; font-size: 0.8125rem; font-weight: 700; text-align: center; }
 .thumb.none { min-height: 4.125rem; padding: 0.375rem; border: 2px dashed #000; font-size: 0.8125rem; font-weight: 700; line-height: 1.2; display: grid; place-items: center; text-align: center; }
 .words .field textarea { margin-top: 0; min-height: 4.125rem; }
 .arrived { padding: 0.5rem 0.75rem 0.5rem 2.25rem; border-radius: 0.375rem; background: var(--sign); color: var(--ink); font-weight: 800; }
 .markable { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 0.375rem; overflow: hidden; background: var(--wait); cursor: crosshair; }
-.markable img { display: block; width: 100%; }
 /* One line of quick words per step, so a route with four empty steps still fits on a phone. */
 .words .phrases { flex-wrap: nowrap; overflow-x: auto; margin-right: -1rem; padding: 0.25rem 1rem 0.5rem 0.25rem; margin-left: -0.25rem; scrollbar-width: none; }
 .words .phrases button { flex: none; max-width: 16rem; text-align: left; }
 @media (hover: hover) {
   .words .phrases { flex-wrap: wrap; overflow: visible; margin-right: 0; padding-right: 0; }
 }
-.undo { padding: 0.625rem 0.75rem; border: 2px solid #000; border-radius: 0.5rem; }
-.finish { position: sticky; bottom: 0; z-index: 4; margin: 1.25rem -1rem 0; padding: 0.75rem 1rem; background: #fff; border-top: 2px solid #000; }
+.undo { padding: 0.375rem 0.75rem; border: 2px solid #000; border-radius: 0.5rem; }
+.step:focus, .confirm:focus, h2:focus { outline: none; }
+/* Moving a step keeps its button under the finger, so the browser must not adjust the scroll as well. */
+.steps { overflow-anchor: none; }
 .finish .button { width: 100%; }
+/* It stays in view once there is a route. Before that it would cover the button that starts one. */
+.finish.stays { position: sticky; bottom: 0; z-index: 4; margin: 1.25rem -1rem 0; padding: 0.75rem 1rem; background: #fff; border-top: 2px solid #000; }
+/* Very large type on a phone: the words of a step go below its picture. */
+@media (max-width: 19em) {
+  .step { grid-template-columns: minmax(0, 1fr); }
+  .step > .thumb ~ .words, .step.front > p { grid-column: 1; }
+}
 
 /* ---- Floor plans ---- */
 
@@ -210,9 +222,10 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 /* ---- Sharing ---- */
 
 .checks ul { margin-top: 0.75rem; }
-.checks li { position: relative; padding: 0.375rem 0 0.375rem 1.75rem; }
+.checks li { position: relative; }
+.checks a { display: block; padding: 0.625rem 0 0.625rem 1.75rem; }
 /* An empty box: something still to do. */
-.checks li::before { content: ''; position: absolute; top: 0.75rem; left: 0; width: 1rem; height: 1rem; border: 2px solid #000; }
+.checks li::before { content: ''; position: absolute; top: 0.9375rem; left: 0; width: 1rem; height: 1rem; border: 2px solid #000; }
 .ready { padding: 1.25rem 1rem; border: 3px solid #000; border-radius: var(--round); }
 .ready ol { list-style: decimal; padding-left: 1.5rem; }
 .links > li { padding: 1rem 0; border-top: 1px solid var(--hair); }
@@ -244,10 +257,11 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .strip p { margin-top: 0.625rem; font-size: 1rem; line-height: 1.35; }
 .strip b { display: inline-grid; place-items: center; min-width: 1.625rem; height: 1.625rem; margin-right: 0.25rem; border-radius: 1rem; background: #fff; color: #000; font-size: 0.9375rem; }
 .panels ul { display: grid; gap: 0.75rem; }
-.panel { position: relative; display: flex; align-items: center; gap: 0.875rem; height: 100%; padding: 1.125rem 1.25rem; border-radius: 1rem; background: var(--sign); color: var(--ink); line-height: 1.3; text-decoration: none; }
+.panel { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.875rem; height: 100%; padding: 1.125rem 1.25rem; border-radius: 1rem; background: var(--sign); color: var(--ink); line-height: 1.3; text-decoration: none; }
 .panel::after { content: ''; position: absolute; inset: 0.25rem; border: 2px solid currentColor; border-radius: 0.75rem; pointer-events: none; }
 .panel:hover::after { border-width: 4px; }
 .panel .icon { width: 2.75rem; height: 2.75rem; }
+.panel > span { flex: 1 1 9rem; min-width: 0; }
 .panel b { display: block; font-size: 1.5rem; font-weight: 800; line-height: 1.12; }
 .landing h2 { font-size: 1.625rem; }
 .landing .panels, .landing .pair { margin-top: 3rem; }

@@ -5,11 +5,14 @@ import { Confirm } from '@/components/Confirm'
 import { Field, notEmpty } from '@/components/Field'
 import { Markable, moved } from '@/components/Markable'
 import { Flag } from '@/components/Marks'
+import { floorKey } from '@/lib/client/home-store'
 import { rotatePhoto } from '@/lib/client/image'
 import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
 import type { Floor } from '@/lib/model'
+import { Choice } from './Choice'
 import { useEditor } from './context'
 import { PhotoTray } from './PhotoTray'
+import { Picture } from './Picture'
 
 const FLOOR_NAMES = ['Main floor', 'Basement', 'Upper floor', 'Garage', 'Outside']
 const NUDGES = [
@@ -21,7 +24,7 @@ const NUDGES = [
 
 /** Floor plans and the pins on them: a second way to find a place, behind the photo route. */
 export function PlanEditor({ start }: { start: string | null }) {
-  const { home, store, problems } = useEditor()
+  const { home, store } = useEditor()
   const places = home.places.filter((place) => !place.absent)
   const [placeId, setPlaceId] = useState(start ?? places.find((place) => !place.pin)?.id ?? places[0]?.id)
   const place = places.find(({ id }) => id === placeId)
@@ -31,8 +34,8 @@ export function PlanEditor({ start }: { start: string | null }) {
   const floor = home.floors.find(({ id }) => id === floorId) ?? home.floors[0]
   const photo = home.photos.find(({ id }) => id === floor?.photoId)
   const pin = place?.pin && place.pin.floorId === floor?.id ? place.pin : null
+  const elsewhere = !pin && home.floors.find(({ id }) => id === place?.pin?.floorId)
   const next = places.find((other) => !other.pin && other.id !== placeId)
-  const problem = floor && problems[`floor:${floor.id}`]
 
   const choosePlace = (id: string) => {
     setPlaceId(id)
@@ -40,12 +43,18 @@ export function PlanEditor({ start }: { start: string | null }) {
     if (on) setFloorId(on)
   }
 
+  /** The button that was pressed is gone, so the keyboard goes on from the plan. */
+  const toPlan = () => document.querySelector<HTMLElement>('.markable')?.focus({ preventScroll: true })
+
   const addFloor = ([photoId]: string[]) => {
     if (!photoId) return
     const name = FLOOR_NAMES.find((known) => !home.floors.some((other) => other.name === known)) ?? 'Another floor'
     const id = crypto.randomUUID()
     store.putFloor({ id, name, photoId })
     setFloorId(id)
+    // A place that has its pin already stays where it is.
+    const unpinned = place?.pin && places.find((other) => !other.pin)
+    if (unpinned) setPlaceId(unpinned.id)
   }
 
   return (
@@ -81,21 +90,35 @@ export function PlanEditor({ start }: { start: string | null }) {
           <div className="pinning">
             {place ? (
               <p>
-                <b>{pin ? `${place.label} is on the plan.` : `Tap where the ${place.label.toLowerCase()} is.`}</b>{' '}
+                <b>
+                  {pin
+                    ? `${place.label} is on the plan.`
+                    : elsewhere
+                      ? `${place.label} has its pin on ${elsewhere.name}.`
+                      : `Tap where the ${place.label.toLowerCase()} is.`}
+                </b>{' '}
                 {pin && 'Tap again to move it.'}
+                {elsewhere && 'Tap to move it to this plan.'}
               </p>
             ) : (
               <p>Add a place first, then drop its pin here.</p>
             )}
-            {pin && next && (
-              <button type="button" className="button primary" onClick={() => choosePlace(next.id)}>
+            {(pin || elsewhere) && next && (
+              <button
+                type="button"
+                className="button primary"
+                onClick={() => {
+                  choosePlace(next.id)
+                  toPlan()
+                }}
+              >
                 Next: {next.label}
               </button>
             )}
           </div>
           <Markable
             photo={photo}
-            src={store.photoUrl(photo.id, 'full')}
+            picture={<Picture photo={photo} size="full" />}
             label={`Plan of ${floor.name}. ${place ? `Tap where the ${place.label.toLowerCase()} is, or use the arrow keys.` : ''}`}
             name="Pin"
             mark={pin}
@@ -120,7 +143,13 @@ export function PlanEditor({ start }: { start: string | null }) {
                   {name[0]!.toUpperCase() + name.slice(1)}
                 </button>
               ))}
-              <button type="button" onClick={() => store.changePlace(place.id, { pin: null })}>
+              <button
+                type="button"
+                onClick={() => {
+                  store.changePlace(place.id, { pin: null })
+                  toPlan()
+                }}
+              >
                 Remove pin
               </button>
             </div>
@@ -134,12 +163,18 @@ export function PlanEditor({ start }: { start: string | null }) {
               </button>
             ))}
           </div>
-          {problem && (
-            <p className="error" role="alert">
-              {problem.message}
-            </p>
-          )}
-          <FloorDetails key={floor.id} floor={floor} />
+        </>
+      )}
+      {floor && !photo && (
+        <p>
+          The picture of this plan is not here yet. If you added it on another phone, open this home there while it has signal. Otherwise remove this
+          plan and add it again.
+        </p>
+      )}
+      {floor && (
+        <>
+          <Choice about={floorKey(floor.id)} what="This plan" />
+          <FloorDetails key={floor.id} floor={floor} canTurn={photo !== undefined} />
         </>
       )}
 
@@ -151,24 +186,32 @@ export function PlanEditor({ start }: { start: string | null }) {
         </div>
       )}
       {adding && (
-        <PhotoTray title="Which photo is the plan?" hint="Tap the photo of the sketch or plan." onUse={addFloor} onClose={() => setAdding(false)} />
+        <PhotoTray
+          title="Which photo is the plan?"
+          hint="Tap the photo of the sketch or plan. If it is a PDF, take a screenshot of it. No codes on it, and no alarm: anyone with a link sees all of it."
+          onUse={addFloor}
+          onClose={() => setAdding(false)}
+        />
       )}
     </>
   )
 }
 
-function FloorDetails({ floor }: { floor: Floor }) {
+function FloorDetails({ floor, canTurn }: { floor: Floor; canTurn: boolean }) {
   const { home, store } = useEditor()
   const [turning, setTurning] = useState<'idle' | 'busy' | 'failed'>('idle')
-  const pins = home.places.filter((place) => place.pin?.floorId === floor.id).length
+  const pinned = home.places.filter((place) => place.pin?.floorId === floor.id)
+  // A home that turned out to have no gas can still have a pin for it, which nobody sees.
+  const pins = pinned.filter((place) => !place.absent).length
 
   const rename = (name: string) => store.putFloor({ ...floor, name })
 
   const rotate = async () => {
     setTurning('busy')
     try {
-      const picture = await (await fetch(store.photoUrl(floor.photoId, 'full'))).blob()
-      store.putFloor({ ...floor, photoId: await store.addPhoto(await rotatePhoto(picture)) })
+      const turned = await rotatePhoto(await store.photoFile(floor.photoId))
+      store.putFloor({ ...floor, photoId: await store.addPhoto(turned) })
+      for (const { id } of pinned) store.changePlace(id, { pin: null })
       setTurning('idle')
     } catch {
       setTurning('failed')
@@ -186,15 +229,14 @@ function FloorDetails({ floor }: { floor: Floor }) {
           </button>
         ))}
       </div>
-      {pins === 0 ? (
+      {canTurn && pins === 0 && (
         <div className="buttons">
           <button type="button" className="button" disabled={turning === 'busy'} onClick={() => void rotate()}>
             Turn it sideways
           </button>
         </div>
-      ) : (
-        <p className="hint">To turn the picture, remove its pins first.</p>
       )}
+      {canTurn && pins > 0 && <p className="hint">To turn the picture, remove its pins first.</p>}
       {turning === 'failed' && (
         <p className="error" role="alert">
           The picture could not be turned. Try again when you have signal.

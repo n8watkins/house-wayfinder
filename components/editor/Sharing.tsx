@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Confirm } from '@/components/Confirm'
 import { Field } from '@/components/Field'
 import { LocalTime, shortDate, useInBrowser } from '@/components/LocalTime'
@@ -8,7 +8,7 @@ import { QrCode } from '@/components/QrCode'
 import { DEFAULT_LINK_DAYS, LINK_DAYS, MAX_ALARM_LINK_DAYS, offlineUntil, TEXT_LIMITS, type LinkDays } from '@/lib/limits'
 import { isMapped, type ShareLink } from '@/lib/model'
 import { checkHome, type Check } from '@/lib/readiness'
-import { alarmMentions } from '@/lib/share/view'
+import { tellingLines } from '@/lib/share/view'
 import { Go, useEditor } from './context'
 
 const FOR: Record<LinkDays, string> = { 1: '1 day', 7: '7 days', 30: '30 days', 365: '1 year' }
@@ -16,12 +16,25 @@ const FOR: Record<LinkDays, string> = { 1: '1 day', 7: '7 days', 30: '30 days', 
 export function Sharing() {
   const { home, links, waiting } = useEditor()
   const [made, setMade] = useState<string | null>(null)
+  const [turnedOff, setTurnedOff] = useState(false)
+  const ready = useRef<HTMLHeadingElement>(null)
+  const working = useRef<HTMLHeadingElement>(null)
   const [now] = useState(() => Date.now())
   const { needed, better, shutoffsReady } = checkHome(home, waiting)
   const isOver = (link: ShareLink) => link.revokedAt !== null || link.expiresAt <= now
   const active = links.filter((link) => !isOver(link) && link.id !== made)
   const over = links.filter(isOver)
   const fresh = links.find((link) => link.id === made && !isOver(link))
+
+  useEffect(() => {
+    if (!made) return
+    window.scrollTo({ top: 0 })
+    ready.current?.focus({ preventScroll: true })
+  }, [made])
+  const onTurnedOff = () => {
+    setTurnedOff(true)
+    working.current?.focus()
+  }
 
   return (
     <>
@@ -31,9 +44,11 @@ export function Sharing() {
 
       {fresh && (
         <section className="ready" aria-labelledby="ready-title">
-          <h2 id="ready-title">Link ready</h2>
+          <h2 id="ready-title" tabIndex={-1} ref={ready}>
+            Link ready
+          </h2>
           <p>
-            It works until <LocalTime time={fresh.expiresAt} />. Anyone who has it can open it.
+            It works until <LocalTime time={fresh.expiresAt} withClock />. Anyone who has it can open it.
           </p>
           <SendLink link={fresh} />
           <h3>Try it now</h3>
@@ -52,7 +67,10 @@ export function Sharing() {
       {needed.length === 0 && <MakeLink key={made} onMade={setMade} />}
 
       <section>
-        <h2>Links that work now</h2>
+        <h2 tabIndex={-1} ref={working}>
+          Links that work now
+        </h2>
+        <p role="status">{turnedOff && 'That link is turned off.'}</p>
         {active.length === 0 && (
           <p>{fresh ? 'Only the one above.' : 'None yet. Make one for each person, so you can turn one off without affecting the others.'}</p>
         )}
@@ -61,13 +79,13 @@ export function Sharing() {
             <li key={link.id}>
               <LinkFacts link={link} />
               <SendLink link={link} />
-              <TurnOff link={link} />
+              <TurnOff link={link} onDone={onTurnedOff} />
             </li>
           ))}
           {fresh && (
             <li key={fresh.id}>
               <LinkFacts link={fresh} />
-              <TurnOff link={fresh} />
+              <TurnOff link={fresh} onDone={onTurnedOff} />
             </li>
           )}
         </ul>
@@ -118,14 +136,18 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
   const [includeAlarm, setIncludeAlarm] = useState(false)
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false })
   const hasAlarm = home.places.some((place) => place.kind === 'alarm' && isMapped(place))
-  const mentions = hasAlarm && !includeAlarm ? alarmMentions(home) : []
+  const telling = tellingLines(home, { includeAlarm })
+  /** The link that was asked for last. Asking for the same one again, because the answer got lost, doesn't make another. */
+  const asked = useRef({ for: '', id: '' })
 
   const make = async () => {
     setState({ busy: true })
+    const input = { label, days, includeAlarm }
+    if (asked.current.for !== JSON.stringify(input)) asked.current = { for: JSON.stringify(input), id: crypto.randomUUID() }
     try {
-      const link = await store.makeLink({ label, days, includeAlarm })
+      const link = await store.makeLink({ id: asked.current.id, ...input })
+      asked.current = { for: '', id: '' }
       onMade(link.id)
-      window.scrollTo({ top: 0 })
     } catch (error) {
       setState({ busy: false, error: error instanceof Error ? error.message : 'The link was not made. Try again.' })
     }
@@ -143,7 +165,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
       >
         <Field
           label="Who is it for?"
-          hint="Only you see this."
+          hint="Only you see this. No codes here either."
           value={label}
           onChange={setLabel}
           maxLength={TEXT_LIMITS.linkLabel}
@@ -180,16 +202,19 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
               Show where the alarm is
             </label>
             <p className="warning">
-              Only for someone who is working on the alarm. Never send the alarm code in the same message, or write it anywhere here.
+              Only for someone who is working on the alarm, and for 30 days at most. Never send the alarm code in the same message, or write it
+              anywhere here.
             </p>
           </>
         )}
-        {mentions.length > 0 && (
+        {telling.length > 0 && (
           <div className="warning">
-            <p>The alarm is left out, but these lines still mention it, so take it out of them if you don’t want it known:</p>
+            <p>Anyone with the link can read these lines, so change them if you don’t want that known:</p>
             <ul>
-              {mentions.map((line) => (
-                <li key={line}>“{line}”</li>
+              {telling.map(({ line, about }) => (
+                <li key={line}>
+                  “{line}” mentions {about}.
+                </li>
               ))}
             </ul>
           </div>
@@ -215,7 +240,7 @@ function LinkFacts({ link }: { link: ShareLink }) {
     <div>
       <h3>{link.label || <>Link made <LocalTime time={link.createdAt} /></>}</h3>
       <p>
-        {isOff ? 'Turned off' : 'Ends'} <LocalTime time={link.revokedAt ?? link.expiresAt} />.{' '}
+        {isOff ? 'Turned off' : 'Ends'} <LocalTime time={link.revokedAt ?? link.expiresAt} withClock />.{' '}
         {link.lastOpenedAt ? (
           <>
             Last opened <LocalTime time={link.lastOpenedAt} withClock />.
@@ -275,7 +300,7 @@ function SendLink({ link }: { link: ShareLink }) {
   )
 }
 
-function TurnOff({ link }: { link: ShareLink }) {
+function TurnOff({ link, onDone }: { link: ShareLink; onDone: () => void }) {
   const { store } = useEditor()
   // The latest a phone that has just opened it could still show its saved copy.
   const [until] = useState(() => offlineUntil(link, Date.now()))
@@ -285,7 +310,10 @@ function TurnOff({ link }: { link: ShareLink }) {
       question={`It stops working at once on any phone that has signal. A phone that already saved it, and stays without signal, can still show its copy until ${shortDate(until)} at the latest.`}
       yes="Turn it off"
       no="Keep it"
-      onYes={() => store.turnOffLink(link.id)}
+      onYes={async () => {
+        await store.turnOffLink(link.id)
+        onDone()
+      }}
     />
   )
 }

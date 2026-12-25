@@ -1,27 +1,32 @@
 import type { Kind } from '../kinds'
 import type { LinkDays } from '../limits'
 import type { Floor, Photo, Place, Property, ShareLink } from '../model'
-import { api, ApiError, isTemporary } from './api'
-import { Drafts } from './drafts'
+import { cleanLine } from '../text'
+import { isSameContent, merge, quote } from '../versions'
+import { api, ApiError } from './api'
+import { Drafts, forgetDrafts, noteAdding, takeUnadded } from './drafts'
 import { preparePhoto, type PreparedPhoto } from './image'
-import { Saver, type Outcome } from './saver'
-import { UploadQueue } from './uploads'
+import { Item, type Problem, type Rules } from './item'
+import { forgetWaiting, UploadQueue } from './uploads'
 
-export type HomeDetails = Pick<Property, 'name' | 'contactName' | 'contactPhone' | 'frontText' | 'frontPhotoId'>
-
-/** Why something isn't being saved, and what the person can do about it. */
-interface Problem {
-  message: string
-  field?: string
-  /** Set when another tab or person saved first: their version, or null if they deleted it. */
-  theirs?: Place | null
-}
+/** What the manager says about the home as a whole. Each is saved on its own. */
+const DETAILS = {
+  name: 'Name',
+  contactName: 'Who to call',
+  contactPhone: 'Phone number',
+  frontText: 'Front door',
+  frontPhotoId: 'Photo of the front door',
+} as const
+export type HomeDetails = Pick<Property, keyof typeof DETAILS>
+type Detail = keyof HomeDetails
 
 export interface HomeState {
   /** What the editor shows, edits that aren't saved yet included. */
   home: Property
   links: ShareLink[]
-  save: 'saved' | 'saving' | 'waiting' | 'signed-out'
+  /** "refused" means trying again by itself won't help: see `problems`. */
+  save: 'saved' | 'saving' | 'waiting' | 'refused' | 'signed-out'
+  /** By key: "home", "home:name", "place:<id>" or "floor:<id>". */
   problems: Readonly<Record<string, Problem>>
   /** Photos that are only on this device so far. */
   waiting: ReadonlySet<string>
@@ -31,11 +36,16 @@ export interface HomeState {
   stalled: boolean
   /** Photos being made smaller right now. */
   preparing: { done: number; total: number } | null
+  /** Something about the photos that the person has to know, until they have read it. */
+  photoNews: string | null
   /** False when this browser can't keep waiting photos if the page closes. */
   durable: boolean
 }
 
 const HOME = 'home'
+const detailKey = (detail: Detail) => `${HOME}:${detail}`
+export const placeKey = (id: string) => `place:${id}`
+export const floorKey = (id: string) => `floor:${id}`
 
 /**
  * Everything the editor knows about one home, and the way every change gets to
@@ -47,12 +57,13 @@ export class HomeStore {
   readonly #base: string
   readonly #drafts: Drafts
   readonly #uploads: UploadQueue
-  readonly #savers = new Map<string, Saver>()
+  readonly #items = new Map<string, Item<unknown>>()
   readonly #listeners = new Set<() => void>()
   /** Pictures already on this device, shown without asking the server. */
-  readonly #local = new Map<string, { small: string; full: string }>()
-  #homeChanges: Partial<HomeDetails> = {}
+  readonly #local = new Map<string, { small: string; full: string; file: Blob }>()
   #signedOut = false
+  /** Goes up with everything that reaches the server, so an older answer is never taken for news. */
+  #changes = 0
 
   constructor(home: Property, links: ShareLink[]) {
     this.state = {
@@ -64,17 +75,21 @@ export class HomeStore {
       uploads: 0,
       stalled: false,
       preparing: null,
+      photoNews: null,
       durable: true,
     }
     this.#base = `/api/homes/${home.id}`
     this.#drafts = new Drafts(home.id)
     this.#uploads = new UploadQueue(home.id, {
-      onDone: (id) => this.#set({ waiting: without(this.state.waiting, id) }),
+      onDone: (id) => {
+        this.#reached()
+        this.#set({ waiting: without(this.state.waiting, id) })
+      },
       onRefused: (id, message) => {
         this.#set({
           waiting: without(this.state.waiting, id),
           home: { ...this.state.home, photos: this.state.home.photos.filter((photo) => photo.id !== id) },
-          problems: { ...this.state.problems, photos: { message } },
+          photoNews: `A photo was not added. ${message}`,
         })
       },
       onSignedOut: () => this.#signOut(),
@@ -93,22 +108,33 @@ export class HomeStore {
 
   /** Runs in the browser only: picks up what an earlier visit couldn't send, and listens for signal. */
   start(): () => void {
-    this.#restoreDrafts()
+    for (const [key, draft] of this.#drafts.takeOver()) this.#item(key)?.restore(draft)
+    const unadded = takeUnadded(this.state.home.id)
+    if (unadded > 0) {
+      const were = unadded === 1 ? '1 photo was' : `${unadded} photos were`
+      this.#set({ photoNews: `${were} not added, because the page was closed too soon. Choose them again. The ones that are here already are skipped.` })
+    }
     void this.#uploads.restore().then((photos) => {
       if (photos.length === 0) return
       for (const photo of photos) this.#keepPicture(photo.id, new Blob([photo.small]), new Blob([photo.full]))
       this.#addPhotos(photos)
     })
-    const retry = () => {
-      if (document.visibilityState !== 'visible') return void this.flush()
-      this.#uploads.sendNow()
-      for (const saver of this.#savers.values()) if (saver.status === 'waiting') void saver.flush()
+
+    const wake = () => void (document.visibilityState === 'visible' ? this.#catchUp() : this.flush())
+    const backFromAnotherPage = (event: PageTransitionEvent) => event.persisted && wake()
+    // Photos that aren't ready yet are nowhere but in this page.
+    const warn = (event: BeforeUnloadEvent) => {
+      if (this.state.preparing || (!this.state.durable && this.state.waiting.size > 0)) event.preventDefault()
     }
-    window.addEventListener('online', retry)
-    document.addEventListener('visibilitychange', retry)
+    window.addEventListener('online', wake)
+    window.addEventListener('pageshow', backFromAnotherPage)
+    window.addEventListener('beforeunload', warn)
+    document.addEventListener('visibilitychange', wake)
     return () => {
-      window.removeEventListener('online', retry)
-      document.removeEventListener('visibilitychange', retry)
+      window.removeEventListener('online', wake)
+      window.removeEventListener('pageshow', backFromAnotherPage)
+      window.removeEventListener('beforeunload', warn)
+      document.removeEventListener('visibilitychange', wake)
       this.#uploads.stop()
       void this.flush()
     }
@@ -116,163 +142,224 @@ export class HomeStore {
 
   /** Sends every change now, and waits for the answers. */
   async flush(): Promise<void> {
-    await Promise.all([...this.#savers.values()].map((saver) => saver.flush()))
+    await Promise.all([...this.#items.values()].map((item) => item.flush()))
+  }
+
+  /**
+   * The page is looked at again, or the signal is back: sends what is waiting,
+   * then takes in what other devices did. Photos are often taken on a phone
+   * while the words are typed on a laptop.
+   */
+  async #catchUp(): Promise<void> {
+    this.#uploads.sendNow()
+    await this.flush()
+    const before = this.#changes
+    const latest = await this.#latest().catch(() => null)
+    if (latest && before === this.#changes) this.#takeIn(latest)
+  }
+
+  /** Reads the home again, or answers null if it is gone. */
+  async #latest(): Promise<(Property & { links: ShareLink[] }) | null> {
+    try {
+      const latest = await api<Property & { links: ShareLink[] }>('GET', this.#base)
+      if (this.#signedOut) this.#reached()
+      return latest
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error
+      if (error.code === 'unauthorized') this.#signOut()
+      if (error.code !== 'not_found') throw error
+      this.#setProblem(HOME, { message: 'This home was deleted, so changes to it can’t be saved.' })
+      return null
+    }
+  }
+
+  #takeIn(latest: Property & { links: ShareLink[] }): void {
+    const { home, waiting } = this.state
+    const mine = home.photos.filter(({ id }) => waiting.has(id))
+    const photos = withPhotos(latest.photos, mine)
+    this.#set({ links: latest.links, home: { ...home, photos: isSameList(photos, home.photos) ? home.photos : photos } })
+    for (const detail of Object.keys(DETAILS) as Detail[]) this.#item(detailKey(detail))!.meet(latest[detail])
+    const ids = (...lists: { id: string }[][]) => new Set(lists.flat().map(({ id }) => id))
+    for (const id of ids(latest.floors, home.floors)) this.#item(floorKey(id))!.meet(latest.floors.find((floor) => floor.id === id))
+    for (const id of ids(latest.places, home.places)) this.#item(placeKey(id))!.meet(latest.places.find((place) => place.id === id))
   }
 
   photoUrl(id: string, size: 'small' | 'full'): string {
     return this.#local.get(id)?.[size] ?? `${this.#base}/photos/${id}/${size}.jpg`
   }
 
-  /* ---- the home itself ---- */
+  /** A photo's own bytes, in the large size. */
+  async photoFile(id: string): Promise<Blob> {
+    return this.#local.get(id)?.file ?? (await fetch(this.photoUrl(id, 'full'))).blob()
+  }
+
+  /* ---- what can be changed ---- */
 
   changeHome(changes: Partial<HomeDetails>): void {
-    this.#homeChanges = { ...this.#homeChanges, ...changes }
-    this.#drafts.write(HOME, this.#homeChanges)
-    this.#set({ home: { ...this.state.home, ...changes } })
-    this.#saver(HOME, () => this.#saveHome()).request()
+    for (const [detail, value] of Object.entries(changes)) this.#item(detailKey(detail as Detail))!.change(value)
   }
-
-  async #saveHome(): Promise<Outcome> {
-    const sending = this.#homeChanges
-    this.#homeChanges = {}
-    const outcome = await this.#attempt(HOME, () => api('PATCH', this.#base, { body: sending, keepalive: isHidden() }))
-    // Newer edits win over the ones that didn't make it.
-    if (outcome !== 'done') this.#homeChanges = { ...sending, ...this.#homeChanges }
-    if (Object.keys(this.#homeChanges).length === 0) this.#drafts.remove(HOME)
-    return outcome
-  }
-
-  /* ---- places ---- */
 
   addPlace(kind: Kind, label: string): string {
     const id = crypto.randomUUID()
-    this.#putPlace({ id, kind, label, absent: false, where: '', notes: '', steps: [], pin: null, rev: 0 })
+    this.#item(placeKey(id))!.change({ id, kind, label, absent: false, where: '', notes: '', steps: [], pin: null, rev: 0 } satisfies Place)
     return id
   }
 
   changePlace(id: string, change: Partial<Omit<Place, 'id' | 'rev'>>): void {
-    const place = this.#place(id)
-    if (place) this.#putPlace({ ...place, ...change })
-  }
-
-  #putPlace(place: Place): void {
-    this.#showPlace(place)
-    this.#drafts.write(`place:${place.id}`, place)
-    this.#placeSaver(place.id).request()
-  }
-
-  #showPlace(place: Place): void {
-    const { places } = this.state.home
-    const known = places.some(({ id }) => id === place.id)
-    this.#set({
-      home: { ...this.state.home, places: known ? places.map((p) => (p.id === place.id ? place : p)) : [...places, place] },
-    })
-  }
-
-  #place(id: string): Place | undefined {
-    return this.state.home.places.find((place) => place.id === id)
-  }
-
-  #placeSaver(id: string): Saver {
-    return this.#saver(`place:${id}`, () => this.#savePlace(id))
-  }
-
-  async #savePlace(id: string): Promise<Outcome> {
-    const place = this.#place(id)
-    // Gone, or waiting for the person to choose between two versions.
-    if (!place || this.state.problems[id]?.theirs !== undefined) return 'stop'
-    const { id: _, ...body } = place
-    return this.#attempt(id, async () => {
-      const saved = await api<Place>('PUT', `${this.#base}/places/${id}`, { body, keepalive: isHidden() })
-      const now = this.#place(id)
-      if (!now) return
-      const current = { ...now, rev: saved.rev }
-      this.#showPlace(current)
-      // Edits made while this was on its way are still unsaved.
-      if (now === place) this.#drafts.remove(`place:${id}`)
-      else this.#drafts.write(`place:${id}`, current)
-    })
+    const place = this.state.home.places.find((known) => known.id === id)
+    if (place) this.#item(placeKey(id))!.change({ ...place, ...change })
   }
 
   async deletePlace(id: string): Promise<void> {
-    if (this.#place(id)?.rev !== 0) await api('DELETE', `${this.#base}/places/${id}`)
-    this.#dropPlace(id)
+    await this.#delete(this.#item(placeKey(id))!, `${this.#base}/places/${id}`)
   }
-
-  #dropPlace(id: string): void {
-    this.#drafts.remove(`place:${id}`)
-    this.#set({
-      home: { ...this.state.home, places: this.state.home.places.filter((place) => place.id !== id) },
-      problems: omit(this.state.problems, id),
-    })
-  }
-
-  /** Settles a place that was changed in two places at once. */
-  settle(id: string, keep: 'mine' | 'theirs'): void {
-    const mine = this.#place(id)
-    const theirs = this.state.problems[id]?.theirs
-    if (!mine || theirs === undefined) return
-    this.#set({ problems: omit(this.state.problems, id) })
-    if (keep === 'mine') return this.#putPlace({ ...mine, rev: theirs?.rev ?? 0 })
-    if (theirs === null) return this.#dropPlace(id)
-    this.#drafts.remove(`place:${id}`)
-    this.#showPlace(theirs)
-  }
-
-  /* ---- floor plans ---- */
 
   putFloor(floor: Floor): void {
-    const { floors } = this.state.home
-    const known = floors.some(({ id }) => id === floor.id)
-    this.#set({ home: { ...this.state.home, floors: known ? floors.map((f) => (f.id === floor.id ? floor : f)) : [...floors, floor] } })
-    this.#drafts.write(`floor:${floor.id}`, floor)
-    this.#floorSaver(floor.id).request(0)
-  }
-
-  #floorSaver(id: string): Saver {
-    return this.#saver(`floor:${id}`, async () => {
-      const floor = this.state.home.floors.find((f) => f.id === id)
-      if (!floor) return 'stop'
-      const outcome = await this.#attempt(`floor:${id}`, () =>
-        api('PUT', `${this.#base}/floors/${id}`, { body: { name: floor.name, photoId: floor.photoId }, keepalive: isHidden() })
-      )
-      if (outcome === 'done') this.#drafts.remove(`floor:${id}`)
-      return outcome
-    })
+    this.#item(floorKey(floor.id))!.change(floor, 0)
   }
 
   /** Removes a plan and its pins. The places stay. */
   async deleteFloor(id: string): Promise<void> {
-    await this.flush()
-    await api('DELETE', `${this.#base}/floors/${id}`)
-    this.#drafts.remove(`floor:${id}`)
+    await this.flush() // the pins, so that the server knows which ones go
+    await this.#delete(this.#item(floorKey(id))!, `${this.#base}/floors/${id}`)
     const { home } = this.state
-    this.#set({
-      home: {
-        ...home,
-        floors: home.floors.filter((floor) => floor.id !== id),
-        // The server cleared these pins too, which moved their version on.
-        places: home.places.map((place) => (place.pin?.floorId === id ? { ...place, pin: null, rev: place.rev + 1 } : place)),
-      },
+    // The server cleared these pins too, which moved their version on.
+    const places = home.places.map((place) => (place.pin?.floorId === id ? { ...place, pin: null, rev: place.rev + 1 } : place))
+    this.#set({ home: { ...home, places } })
+  }
+
+  async #delete(item: Item<unknown>, path: string): Promise<void> {
+    // A save that is still on its way would bring it back.
+    if (await item.stop()) {
+      try {
+        await api('DELETE', path)
+      } catch (error) {
+        void item.flush()
+        throw error
+      }
+      this.#reached()
+    }
+    item.forget()
+    item.rules.drop()
+  }
+
+  /** Two versions of something: the person has chosen. */
+  settle(key: string, keep: 'mine' | 'theirs'): void {
+    this.#items.get(key)?.settle(keep)
+  }
+
+  /** Deletes the home, and what this device still had of it. */
+  async deleteHome(): Promise<void> {
+    await api('DELETE', this.#base)
+    for (const item of this.#items.values()) item.forget()
+    this.#uploads.stop()
+    forgetDrafts(this.state.home.id)
+    await forgetWaiting(this.state.home.id)
+  }
+
+  #item(key: string): Item<unknown> | undefined {
+    const known = this.#items.get(key)
+    if (known) return known
+    const [type, id] = key.split(':') as [string, string]
+    const rules = type === 'place' ? this.#placeRules(id) : type === 'floor' ? this.#floorRules(id) : id in DETAILS && this.#detailRules(id as Detail)
+    if (!rules) return undefined
+    const item: Item<unknown> = new Item<unknown>(key, rules as Rules<unknown>, {
+      drafts: this.#drafts,
+      compare: () => this.#compare(item),
+      setProblem: (about, problem) => this.#setProblem(about, problem),
+      onChange: () => this.#set({}),
+      onSaved: () => this.#reached(),
+      onSignedOut: () => this.#signOut(),
     })
+    this.#items.set(key, item)
+    return item
+  }
+
+  #placeRules(id: string): Rules<Place> {
+    return {
+      ...this.#inList('places', id),
+      send: ({ id: _, ...body }) => api<Place>('PUT', `${this.#base}/places/${id}`, { body, keepalive: isHidden() }),
+      isSame: isSameContent,
+      merge,
+      isStored: ({ rev }) => rev > 0,
+      asNew: (place) => ({ ...place, rev: 0 }),
+    }
+  }
+
+  #floorRules(id: string): Rules<Floor> {
+    const isSame = (one: Floor, other: Floor) => cleanLine(one.name) === cleanLine(other.name) && one.photoId === other.photoId
+    return {
+      ...this.#inList('floors', id),
+      send: async (floor) => {
+        const { name, photoId } = floor
+        await api('PUT', `${this.#base}/floors/${id}`, { body: { name, photoId }, keepalive: isHidden() })
+        return floor
+      },
+      isSame,
+      merge: whole(isSame, 'Plan', (floor, other) => (floor.photoId === other.photoId ? quote(floor.name) : `${quote(floor.name)} with its own picture`)),
+      isStored: () => false,
+      asNew: (floor) => floor,
+    }
+  }
+
+  #detailRules(detail: Detail): Rules<string | null> {
+    const isSame = (one: string | null, other: string | null) => (one && cleanLine(one)) === (other && cleanLine(other))
+    const say = (value: string | null, _: unknown, isMine: boolean) =>
+      detail === 'frontPhotoId' ? (value === null ? 'none' : isMine ? 'as on this device' : 'another one') : quote(value ?? '')
+    return {
+      read: () => this.state.home[detail],
+      show: (value) => this.#set({ home: { ...this.state.home, [detail]: value } }),
+      drop: () => {},
+      send: async (value) => {
+        await api('PATCH', this.#base, { body: { [detail]: value }, keepalive: isHidden() })
+        return value
+      },
+      isSame,
+      merge: whole(isSame, DETAILS[detail], say),
+      isStored: () => true,
+      asNew: (value) => value,
+    }
+  }
+
+  /** How a place or a floor is read, shown and dropped: by its id, in the list it is in. */
+  #inList<K extends 'places' | 'floors'>(list: K, id: string) {
+    type One = Property[K][number]
+    const all = () => this.state.home[list] as One[]
+    const replace = (next: One[]) => this.#set({ home: { ...this.state.home, [list]: next } })
+    return {
+      read: () => all().find((one) => one.id === id),
+      show: (value: One) => replace(all().some((one) => one.id === id) ? all().map((one) => (one.id === id ? value : one)) : [...all(), value]),
+      drop: () => replace(all().filter((one) => one.id !== id)),
+    }
   }
 
   /* ---- photos ---- */
 
-  /** Adds photos from the phone, one at a time. Answers with their ids, and how many couldn't be opened. */
-  async addFiles(files: File[]): Promise<{ ids: string[]; failed: number }> {
+  /**
+   * Adds photos from the phone, one at a time, and answers with their ids. One
+   * that is here already isn't added again. That and any trouble is told in
+   * `photoNews`, because the person may have moved on to another view by then.
+   */
+  async addFiles(files: File[]): Promise<string[]> {
+    const { id: homeId, photos: before } = this.state.home
     const ids: string[] = []
-    let failed = 0
+    let [failed, known] = [0, 0]
+    this.#set({ photoNews: null })
     for (const [i, file] of files.entries()) {
       this.#set({ preparing: { done: i, total: files.length } })
+      noteAdding(homeId, files.length - i)
       try {
-        ids.push(await this.addPhoto(await preparePhoto(file)))
+        const photo = await preparePhoto(file)
+        const twin = before.find((other) => isSamePhoto(other, photo))
+        if (twin) known++
+        ids.push(twin ? twin.id : await this.addPhoto(photo))
       } catch {
         failed++
       }
     }
-    this.#set({ preparing: null })
-    return { ids, failed }
+    noteAdding(homeId, 0)
+    this.#set({ preparing: null, photoNews: photoNews({ added: ids.length - known, known, failed, hasPdf: files.some(isPdf) }) })
+    return ids
   }
 
   async addPhoto({ small, full, width, height, takenAt }: PreparedPhoto): Promise<string> {
@@ -281,6 +368,7 @@ export class HomeStore {
     this.#addPhotos([{ id, width, height, takenAt }])
     const kept = await this.#uploads.add({
       id, homeId: this.state.home.id, width, height, takenAt,
+      addedAt: Date.now(),
       small: await small.arrayBuffer(),
       full: await full.arrayBuffer(),
     })
@@ -290,12 +378,8 @@ export class HomeStore {
 
   #addPhotos(photos: Photo[]): void {
     const { home, waiting, uploads } = this.state
-    const added = photos
-      .filter((photo) => !home.photos.some(({ id }) => id === photo.id))
-      .map(({ id, width, height, takenAt }) => ({ id, width, height, takenAt }))
     this.#set({
-      // In the order they were taken, which is the order of the walk. Undated ones go last.
-      home: { ...home, photos: [...home.photos, ...added].sort((a, b) => (a.takenAt ?? Infinity) - (b.takenAt ?? Infinity) || 0) },
+      home: { ...home, photos: withPhotos(home.photos, photos) },
       waiting: new Set([...waiting, ...photos.map(({ id }) => id)]),
       uploads: uploads + photos.length,
     })
@@ -303,72 +387,60 @@ export class HomeStore {
 
   #keepPicture(id: string, small: Blob, full: Blob): void {
     const jpeg = (blob: Blob) => URL.createObjectURL(new Blob([blob], { type: 'image/jpeg' }))
-    this.#local.set(id, { small: jpeg(small), full: jpeg(full) })
+    this.#local.set(id, { small: jpeg(small), full: jpeg(full), file: full })
   }
 
   async deletePhoto(id: string): Promise<void> {
     await this.flush() // so the server knows which photos are still in use
     await api('DELETE', `${this.#base}/photos/${id}`)
+    this.#reached()
     this.#set({ home: { ...this.state.home, photos: this.state.home.photos.filter((photo) => photo.id !== id) } })
+  }
+
+  /** The person has read it. */
+  dismissPhotoNews(): void {
+    this.#set({ photoNews: null })
   }
 
   /* ---- share links ---- */
 
-  async makeLink(input: { label: string; days: LinkDays; includeAlarm: boolean }): Promise<ShareLink> {
+  /** `id` is made by the form, so pressing again after a lost answer doesn't leave a second link nobody knows of. */
+  async makeLink(input: { id: string; label: string; days: LinkDays; includeAlarm: boolean }): Promise<ShareLink> {
     await this.flush()
+    if (this.state.save === 'refused') throw new Error('Some changes are not saved, so a link would not show them. Settle those first.')
     const link = await api<ShareLink>('POST', `${this.#base}/links`, { body: input })
-    this.#set({ links: [link, ...this.state.links] })
+    this.#reached()
+    this.#set({ links: [link, ...this.state.links.filter(({ id }) => id !== link.id)] })
     return link
   }
 
   async turnOffLink(id: string): Promise<void> {
     await api('DELETE', `${this.#base}/links/${id}`)
+    this.#reached()
     this.#set({ links: this.state.links.map((link) => (link.id === id ? { ...link, revokedAt: Date.now() } : link)) })
   }
 
   /* ---- saving ---- */
 
-  dismissProblem(key: string): void {
-    this.#set({ problems: omit(this.state.problems, key) })
+  /** An item was changed somewhere else, or is gone: finds out what the server has now. */
+  async #compare(item: Item<unknown>): Promise<void> {
+    const latest = await this.#latest()
+    if (!latest) return
+    const { home } = this.state
+    // The other version can use photos and plans that this page has never heard of.
+    const floors = [...home.floors, ...latest.floors.filter((floor) => !home.floors.some(({ id }) => id === floor.id))]
+    this.#set({ home: { ...home, floors, photos: withPhotos(home.photos, latest.photos) } })
+    const [type, id] = item.key.split(':') as [string, string]
+    const theirs = type === 'home' ? latest[id as Detail] : (type === 'place' ? latest.places : latest.floors).find((one) => one.id === id)
+    item.meet(theirs)
   }
 
-  #saver(key: string, save: () => Promise<Outcome>): Saver {
-    let saver = this.#savers.get(key)
-    if (!saver) {
-      saver = new Saver(save, () => this.#set({}))
-      this.#savers.set(key, saver)
-    }
-    return saver
-  }
-
-  /** Sends one change and turns whatever happens into what to do next. */
-  async #attempt(key: string, send: () => Promise<unknown>): Promise<Outcome> {
-    try {
-      await send()
-      if (this.state.problems[key]) this.#set({ problems: omit(this.state.problems, key) })
-      return 'done'
-    } catch (error) {
-      if (isTemporary(error)) return 'retry'
-      if (!(error instanceof ApiError)) throw error
-      if (error.code === 'unauthorized') this.#signOut()
-      else if (error.code === 'changed_elsewhere' || (error.code === 'not_found' && this.#place(key))) return this.#compare(key, error)
-      else this.#set({ problems: { ...this.state.problems, [key]: { message: error.message, field: error.field } } })
-      return 'stop'
-    }
-  }
-
-  /** Somebody else saved this place first: fetch theirs, so the person can choose. */
-  async #compare(id: string, reason: ApiError): Promise<Outcome> {
-    try {
-      const latest = await api<Property>('GET', this.#base)
-      const theirs = latest.places.find((place) => place.id === id) ?? null
-      this.#set({ problems: { ...this.state.problems, [id]: { message: reason.message, theirs } } })
-      return 'stop'
-    } catch (error) {
-      if (isTemporary(error)) return 'retry'
-      this.#set({ problems: { ...this.state.problems, [HOME]: { message: 'This home was deleted, so changes to it can’t be saved.' } } })
-      return 'stop'
-    }
+  /** Something went through, so there is signal and this browser is signed in. */
+  #reached(): void {
+    this.#changes++
+    if (!this.#signedOut) return
+    this.#signedOut = false
+    this.#set({})
   }
 
   #signOut(): void {
@@ -376,33 +448,60 @@ export class HomeStore {
     this.#set({})
   }
 
-  #restoreDrafts(): void {
-    for (const [key, value] of this.#drafts.all()) {
-      const [type, id] = key.split(':')
-      if (key === HOME) this.changeHome(value as Partial<HomeDetails>)
-      else if (type === 'floor') this.putFloor(value as Floor)
-      else if (type === 'place' && id) this.#restorePlace(value as Place)
-    }
-  }
-
-  #restorePlace(draft: Place): void {
-    const saved = this.#place(draft.id)
-    const version = saved?.rev ?? 0
-    if (version === draft.rev) return this.#putPlace(draft)
-    // Saved somewhere else since this draft was written.
-    this.#showPlace(draft)
-    this.#set({ problems: { ...this.state.problems, [draft.id]: { message: 'This was changed somewhere else.', theirs: saved ?? null } } })
+  #setProblem(key: string, problem: Problem | null): void {
+    if (problem) this.#set({ problems: { ...this.state.problems, [key]: problem } })
+    else if (this.state.problems[key]) this.#set({ problems: omit(this.state.problems, key) })
   }
 
   #set(change: Partial<HomeState>): void {
-    const statuses = [...this.#savers.values()].map((saver) => saver.status)
-    const save = this.#signedOut ? 'signed-out' : statuses.includes('waiting') ? 'waiting' : statuses.includes('busy') ? 'saving' : 'saved'
-    this.state = { ...this.state, ...change, save }
+    const state = { ...this.state, ...change }
+    this.state = { ...state, save: this.#progress(state.problems) }
     for (const listener of this.#listeners) listener()
+  }
+
+  #progress(problems: HomeState['problems']): HomeState['save'] {
+    if (this.#signedOut) return 'signed-out'
+    const statuses = [...this.#items.values()].map((item) => item.status)
+    if (statuses.includes('waiting')) return 'waiting'
+    if (statuses.includes('busy')) return 'saving'
+    return Object.keys(problems).length > 0 ? 'refused' : 'saved'
   }
 }
 
 const isHidden = () => document.visibilityState === 'hidden'
+const isPdf = ({ type }: File) => type === 'application/pdf'
+
+/** Merging something that is one thing: if both sides changed it, a person has to choose. */
+function whole<T>(isSame: (one: T, other: T) => boolean, what: string, say: (value: T, other: T, isMine: boolean) => string): Rules<T>['merge'] {
+  return (base, mine, theirs, keep) => {
+    if (isSame(mine, theirs) || (base !== undefined && isSame(base, theirs))) return { value: mine, clashes: [] }
+    if (base !== undefined && isSame(base, mine)) return { value: theirs, clashes: [] }
+    return { value: keep === 'mine' ? mine : theirs, clashes: [{ what, mine: say(mine, theirs, true), theirs: say(theirs, mine, false) }] }
+  }
+}
+
+/** The same picture chosen twice. Only photos that say when they were taken can be recognised. */
+const isSamePhoto = (known: Photo, photo: PreparedPhoto) =>
+  photo.takenAt !== null && known.takenAt === photo.takenAt && known.width === photo.width && known.height === photo.height
+
+function photoNews({ added, known, failed, hasPdf }: { added: number; known: number; failed: number; hasPdf: boolean }): string | null {
+  const news: string[] = []
+  if (failed > 0 && hasPdf) news.push('A PDF is not a photo. Take a screenshot of it and add that.')
+  else if (failed > 0) news.push(`We could not open ${failed === 1 ? '1 photo' : `${failed} photos`}. Try again, or take a new one.`)
+  if (known > 0) news.push(`${known === 1 ? '1 photo was' : `${known} photos were`} here already.`)
+  if (news.length > 0 && added > 0) news.push(added === 1 ? 'The other one was added.' : 'The others were added.')
+  return news.join(' ') || null
+}
+
+/** In the order they were taken, which is the order of the walk. Undated ones go last, in the order they were chosen. */
+function withPhotos(known: Photo[], more: Photo[]): Photo[] {
+  const added = more
+    .filter((photo) => !known.some(({ id }) => id === photo.id))
+    .map(({ id, width, height, takenAt }) => ({ id, width, height, takenAt }))
+  return [...known, ...added].sort((a, b) => (a.takenAt ?? Infinity) - (b.takenAt ?? Infinity) || 0)
+}
+
+const isSameList = (one: Photo[], other: Photo[]) => one.length === other.length && one.every(({ id }, i) => id === other[i]!.id)
 
 function without<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   const next = new Set(set)

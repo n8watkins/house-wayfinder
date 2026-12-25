@@ -34,6 +34,16 @@ export interface Readiness {
   shutoffsReady: boolean
 }
 
+/** How many photos that the map uses are only on this device so far. */
+export function photosOnTheWay(home: Property, waiting: ReadonlySet<string>): number {
+  const used = new Set([
+    home.frontPhotoId,
+    ...home.floors.map((floor) => floor.photoId),
+    ...home.places.filter(isMapped).flatMap((place) => place.steps.map((step) => step.photoId)),
+  ])
+  return [...waiting].filter((id) => used.has(id)).length
+}
+
 export function checkHome(home: Property, waiting: ReadonlySet<string>): Readiness {
   const needed: Check[] = []
   const better: Check[] = []
@@ -41,12 +51,7 @@ export function checkHome(home: Property, waiting: ReadonlySet<string>): Readine
   const toPlace = (place: Place): Target => ({ view: 'place', id: place.id })
 
   if (mapped.length === 0) needed.push({ text: 'Map at least one place.', go: { view: 'overview' } })
-  const used = new Set([
-    home.frontPhotoId,
-    ...home.floors.map((floor) => floor.photoId),
-    ...mapped.flatMap((place) => place.steps.map((step) => step.photoId)),
-  ])
-  const uploading = [...waiting].filter((id) => used.has(id)).length
+  const uploading = photosOnTheWay(home, waiting)
   if (uploading > 0) {
     needed.push({ text: `Wait for ${count(uploading, 'photo', 'photos')} to finish uploading.`, go: { view: 'overview' } })
   }
@@ -94,11 +99,13 @@ export function checkHome(home: Property, waiting: ReadonlySet<string>): Readine
 function whatIsMissing(place: Place, photos: ReadonlySet<string>): string | null {
   if (place.where === '') return 'say where it is in one line'
   if (place.steps.length === 0) return 'add the photos that lead there'
-  if (place.steps.some((step) => step.photoId && !photos.has(step.photoId))) return 'a photo is missing, so choose it again'
+  if (place.steps.some((step) => step.photoId && !photos.has(step.photoId))) {
+    return 'a photo is not here yet. If you added it on another phone, open this home there. Otherwise choose it again'
+  }
   const silent = place.steps.filter((step) => step.text === '').length
   if (silent > 0) return `${count(silent, 'photo has', 'photos have')} no words`
   const arrival = place.steps.at(-1)
-  if (arrival?.photoId && !arrival.mark) return 'ring the exact spot on the last photo'
+  if (arrival?.photoId && !arrival.mark) return 'circle the exact spot on the last photo'
   return null
 }
 

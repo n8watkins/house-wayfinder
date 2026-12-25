@@ -1,9 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { Field, noCodes, notEmpty, phoneNumber } from '@/components/Field'
+import { Field, notEmpty, phoneNumber } from '@/components/Field'
 import { useInBrowser } from '@/components/LocalTime'
 import { api } from '@/lib/client/api'
+import { HOME_NAME } from '@/lib/guard'
 import { EXTRA_LABELS, KIND_INFO, KINDS, type Kind } from '@/lib/kinds'
 import { TEXT_LIMITS } from '@/lib/limits'
 
@@ -15,6 +16,7 @@ const PLACES: { kind: Kind; label: string }[] = [
 const USUAL = PLACES.filter(({ kind }) => kind !== 'other').map(({ label }) => label)
 
 export function NewHomeForm() {
+  const [id] = useState(() => crypto.randomUUID())
   const [name, setName] = useState('')
   const [contactName, setContactName] = useState('')
   const [contactPhone, setContactPhone] = useState('')
@@ -26,7 +28,7 @@ export function NewHomeForm() {
     setState({ busy: true })
     try {
       const places = PLACES.filter(({ label }) => chosen.includes(label))
-      const { id } = await api<{ id: string }>('POST', '/api/homes', { body: { name, contactName, contactPhone, places } })
+      await api('POST', '/api/homes', { body: { id, name, contactName, contactPhone, places } })
       window.location.assign(`/homes/${id}`)
     } catch (error) {
       setState({ busy: false, error: error instanceof Error ? error.message : 'The home was not added. Try again.' })
@@ -46,6 +48,7 @@ export function NewHomeForm() {
         hint="A nickname, not the address: anyone with a link can see it."
         value={name}
         onChange={setName}
+        about={HOME_NAME}
         check={notEmpty('It needs a name.')}
         maxLength={TEXT_LIMITS.propertyName}
         placeholder="Juniper House"
@@ -55,7 +58,6 @@ export function NewHomeForm() {
         label="Who should they call if they get stuck?"
         value={contactName}
         onChange={setContactName}
-        check={noCodes()}
         maxLength={TEXT_LIMITS.contactName}
         placeholder="Dana"
       />
@@ -65,6 +67,7 @@ export function NewHomeForm() {
         inputMode="tel"
         value={contactPhone}
         onChange={setContactPhone}
+        about={null}
         check={phoneNumber}
         maxLength={TEXT_LIMITS.contactPhone}
       />

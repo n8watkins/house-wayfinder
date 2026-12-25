@@ -28,18 +28,31 @@ export class Saver {
     if (!this.#running) this.#set('busy')
   }
 
-  /** Saves right away, if there is anything to save. */
+  /** Saves right away, if there is anything to save, and waits until that is done or there is no signal. */
   async flush(): Promise<void> {
-    while (this.#running) await this.#running
-    if (!this.#pending) return
-    clearTimeout(this.#timer)
-    this.#pending = false
-    this.#set('busy')
-    this.#running = this.#send()
+    while (this.#running || this.#pending) {
+      this.#running ??= this.#send()
+      await this.#running
+      if (this.status === 'waiting') return
+    }
+  }
+
+  /** Lets a save that is on its way arrive, and forgets about any others. */
+  async stop(): Promise<void> {
+    const forget = () => {
+      clearTimeout(this.#timer)
+      this.#pending = false
+    }
+    forget()
     await this.#running
+    forget()
+    this.#set('idle')
   }
 
   async #send(): Promise<void> {
+    clearTimeout(this.#timer)
+    this.#pending = false
+    this.#set('busy')
     const outcome = await this.save()
     this.#running = null
     if (outcome === 'retry') {

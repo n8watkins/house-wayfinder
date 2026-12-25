@@ -9,7 +9,7 @@ Whoever needs the water shutoff opens a link, taps **Water shutoff**, and follow
 
 - A link. No account, no app.
 - The water, gas and electrical shutoffs first, in large type.
-- One photo and one sentence per turn, with a ring around the thing to look for, then what to do there and who to call if they are stuck.
+- One photo and one sentence per turn, with a circle around the thing to look for, then what to do there and who to call if they are stuck.
 - The same page with no signal, once it has opened. It says so when everything is saved on the phone.
 
 ## What the manager does

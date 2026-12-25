@@ -20,7 +20,7 @@ export async function savePhoto(
   env: CloudflareEnv,
   owner: Owner,
   photoId: string,
-  details: { small: number; taken: number | null },
+  details: { small: number; taken: number | null; added: number },
   request: Request
 ): Promise<Photo> {
   const home = await env.DB.prepare(
@@ -49,7 +49,7 @@ export async function savePhoto(
      SELECT id, ?3, ?4, ?5, ?6, ?7 FROM properties WHERE id = ?1 AND manager_id = ?2
      ON CONFLICT (property_id, id) DO NOTHING`
   )
-    .bind(owner.homeId, owner.managerId, photoId, full.width, full.height, details.taken, Date.now())
+    .bind(owner.homeId, owner.managerId, photoId, full.width, full.height, details.taken, details.added)
     .run()
   const saved = await findPhoto(env, owner, photoId)
   if (saved) return saved

@@ -2,10 +2,11 @@
 
 import { useSearchParams } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { HomeStore, type HomeState } from '@/lib/client/home-store'
+import { OnRefused } from '@/components/Field'
+import { floorKey, HomeStore, placeKey, type HomeState } from '@/lib/client/home-store'
 import type { Property, ShareLink } from '@/lib/model'
-import type { Target } from '@/lib/readiness'
-import { addressOf, EditorContext, Go, readAddress, useEditor } from './context'
+import { photosOnTheWay, type Target } from '@/lib/readiness'
+import { aboutHome, addressOf, EditorContext, Go, readAddress, useEditor } from './context'
 import { Overview } from './Overview'
 import { PlaceEditor } from './PlaceEditor'
 import { PlaceList } from './PlaceList'
@@ -16,6 +17,7 @@ const SAVE_WORDS: Record<HomeState['save'], string> = {
   saved: 'Saved',
   saving: 'Saving',
   waiting: 'No signal. Kept on this device.',
+  refused: 'Not saved',
   'signed-out': 'Not saved',
 }
 
@@ -26,8 +28,15 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
   const address = addressOf(home.id, view)
   const moved = useRef(false)
 
+  /** The boxes with text in them that isn't saved, because it looks like a code. */
+  const [refusedBoxes, setRefusedBoxes] = useState<readonly string[]>([])
+  const onRefused = useCallback((box: string, refused: boolean) => {
+    setRefusedBoxes((boxes) => (refused ? [...boxes, box] : boxes.filter((other) => other !== box)))
+  }, [])
+
   const go = useCallback(
     (to: Target) => {
+      if (isHeldBack()) return
       moved.current = true
       window.history.pushState(null, '', addressOf(home.id, to))
     },
@@ -46,7 +55,7 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
 
   return (
     <EditorContext value={editor}>
-      <TopBar view={view} />
+      <TopBar view={view} isHoldingText={refusedBoxes.length > 0} />
       <div className={view.view === 'overview' ? 'desk' : 'desk with-list'}>
         {view.view !== 'overview' && (
           <nav className="aside" aria-label="This home">
@@ -60,11 +69,23 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
           </nav>
         )}
         <main>
-          <CurrentView view={view} />
+          <OnRefused value={onRefused}>
+            <CurrentView view={view} />
+          </OnRefused>
         </main>
       </div>
     </EditorContext>
   )
+}
+
+/** Text that was refused is only in its box: going on would lose it without a word, so go back to it instead. */
+function isHeldBack(): boolean {
+  const box = document.querySelector<HTMLElement>('main [aria-invalid="true"]')
+  if (!box) return false
+  box.closest('details')?.setAttribute('open', '')
+  box.focus({ preventScroll: true })
+  box.scrollIntoView({ block: 'center' })
+  return true
 }
 
 function CurrentView({ view }: { view: Target }) {
@@ -87,13 +108,16 @@ function CurrentView({ view }: { view: Target }) {
   )
 }
 
-function TopBar({ view }: { view: Target }) {
-  const { home, store, save } = useEditor()
+function TopBar({ view, isHoldingText }: { view: Target; isHoldingText: boolean }) {
+  const { home, store, save, waiting, photoNews } = useEditor()
   const [blocked, setBlocked] = useState(false)
+  const onTheWay = photosOnTheWay(home, waiting)
 
   const preview = async () => {
+    if (isHeldBack()) return
     await store.flush()
-    const isSaved = store.getState().save === 'saved'
+    const now = store.getState()
+    const isSaved = now.save === 'saved' && photosOnTheWay(now.home, now.waiting) === 0
     setBlocked(!isSaved)
     if (isSaved) window.location.assign(`/homes/${home.id}/preview`)
   }
@@ -102,7 +126,7 @@ function TopBar({ view }: { view: Target }) {
     <header className="top">
       <div className="bar">
         {view.view === 'overview' ? <a href="/homes">← All homes</a> : <Go to={{ view: 'overview' }}>← {home.name}</Go>}
-        <p role="status">{SAVE_WORDS[save]}</p>
+        <p role="status">{SAVE_WORDS[isHoldingText && save === 'saved' ? 'refused' : save]}</p>
         <button type="button" className="text" onClick={() => void preview()}>
           Preview
         </button>
@@ -110,12 +134,26 @@ function TopBar({ view }: { view: Target }) {
       {save === 'signed-out' && (
         <p className="notice" role="alert">
           You have been signed out. <a href={`/sign-in?next=${encodeURIComponent(addressOf(home.id, view))}`}>Sign in again</a> to finish saving. Your
-          changes are still on this device.
+          changes and photos are still on this device.
         </p>
       )}
-      {blocked && save !== 'signed-out' && (
+      {blocked && save === 'waiting' && (
         <p className="notice" role="alert">
           The preview needs signal, because it shows what has been saved. Your changes are kept on this device.
+        </p>
+      )}
+      {blocked && save === 'saved' && onTheWay > 0 && (
+        <p className="notice" role="alert">
+          Wait for {onTheWay === 1 ? '1 photo' : `${onTheWay} photos`} to finish uploading. The preview shows what has been saved.
+        </p>
+      )}
+      <Refused view={view} />
+      {photoNews && (
+        <p className="notice" role="alert">
+          {photoNews}{' '}
+          <button type="button" className="text" onClick={() => store.dismissPhotoNews()}>
+            OK
+          </button>
         </p>
       )}
       <Uploads />
@@ -123,10 +161,43 @@ function TopBar({ view }: { view: Target }) {
   )
 }
 
+/** What could not be saved, said on every page but the one that already explains it. */
+function Refused({ view }: { view: Target }) {
+  const { home, problems } = useEditor()
+  const refused: { name: string; go: Target }[] = [
+    ...(aboutHome(problems).length > 0 && view.view !== 'overview' ? [{ name: 'About this home', go: { view: 'overview' } as const }] : []),
+    ...home.places
+      .filter(({ id }) => problems[placeKey(id)] && !(view.view === 'place' && view.id === id))
+      .map(({ id, label }) => ({ name: label, go: { view: 'place', id } as const })),
+    ...home.floors
+      .filter(({ id }) => problems[floorKey(id)] && view.view !== 'plan')
+      .map(({ name }) => ({ name: `Plan of ${name}`, go: { view: 'plan', place: null } as const })),
+  ]
+  if (refused.length === 0) return null
+  return (
+    <p className="notice" role="alert">
+      Not saved, so links and the preview don’t show it yet:{' '}
+      {refused.map(({ name, go }, i) => (
+        <span key={i}>
+          {i > 0 && ', '}
+          <Go to={go}>{name}</Go>
+        </span>
+      ))}
+    </p>
+  )
+}
+
 /** What the photos are doing, for as long as some of them are only on this device. */
 function Uploads() {
-  const { waiting, uploads, stalled, durable } = useEditor()
-  if (waiting.size === 0) return null
+  const { waiting, uploads, stalled, durable, preparing, save } = useEditor()
+  if (preparing) {
+    return (
+      <p className="notice" role="status">
+        Getting photo {preparing.done + 1} of {preparing.total} ready. Keep this page open.
+      </p>
+    )
+  }
+  if (waiting.size === 0 || save === 'signed-out') return null
   const left = waiting.size === 1 ? '1 photo' : `${waiting.size} photos`
   return (
     <p className="notice" role="status">
@@ -134,7 +205,7 @@ function Uploads() {
         ? `This browser can’t keep photos if the page closes. Keep it open until ${left} ${waiting.size === 1 ? 'has' : 'have'} uploaded.`
         : stalled
           ? `No signal. ${left} ${waiting.size === 1 ? 'is' : 'are'} safe on this device and will upload when it is back.`
-          : `Uploading photos: ${uploads - waiting.size} of ${uploads} done. You can carry on.`}
+          : `Uploading photos: ${uploads - waiting.size} of ${uploads} done. You can carry on, but keep this page open.`}
     </p>
   )
 }

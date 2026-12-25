@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Field, noCodes } from '@/components/Field'
+import { Field } from '@/components/Field'
 import { Sign } from '@/components/Icon'
-import { EXTRA_LABELS, KIND_INFO, KINDS, type Kind } from '@/lib/kinds'
+import { EXTRA_LABELS, KIND_INFO, kindOf, KINDS, type Kind } from '@/lib/kinds'
 import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
 import { placeStatus } from '@/lib/readiness'
 import { Go, useEditor } from './context'
@@ -64,11 +64,18 @@ export function AddPlace() {
         onSubmit={(event) => {
           event.preventDefault()
           if (label.trim() === '') return
-          add('other', label.trim())
+          add(kindOf(label), label.trim())
           setLabel('')
         }}
       >
-        <Field label="Something else" value={label} onChange={setLabel} check={noCodes()} maxLength={TEXT_LIMITS.label} placeholder="Pool pump" />
+        <Field
+          label="Something else"
+          hint="A second one of something? Say which: Gas shutoff, guest house."
+          value={label}
+          onChange={setLabel}
+          maxLength={TEXT_LIMITS.label}
+          placeholder="Pool pump"
+        />
         <button type="submit" className="button">
           Add
         </button>

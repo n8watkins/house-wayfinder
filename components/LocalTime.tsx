@@ -18,10 +18,13 @@ export function shortDate(time: number): string {
 
 const clock = (time: number) => new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 
-/** A moment in the reader's own time zone, which the server doesn't know. */
+/** A moment in the reader's own time zone, which the server doesn't know: "Dec 31", or "Dec 31 at 4:05 PM" with the clock. */
 export function LocalTime({ time, withClock }: { time: number; withClock?: boolean }) {
   const inBrowser = useInBrowser()
   const iso = new Date(time).toISOString()
-  const words = () => (withClock && sameDay(new Date(time), new Date()) ? `today at ${clock(time)}` : shortDate(time))
+  const words = () => {
+    if (!withClock) return shortDate(time)
+    return `${sameDay(new Date(time), new Date()) ? 'today' : shortDate(time)} at ${clock(time)}`
+  }
   return <time dateTime={iso}>{inBrowser ? words() : iso.slice(0, 10)}</time>
 }

@@ -6,8 +6,8 @@ import { countDrafts, forgetDrafts } from '@/lib/client/drafts'
 import { countWaiting, forgetWaiting } from '@/lib/client/uploads'
 
 /** Signs out and clears this device, after a warning if that would lose something. */
-export function SignOut() {
-  const [state, setState] = useState<{ unsent?: number; error?: string }>({})
+export function SignOut({ homes }: { homes: { id: string; name: string }[] }) {
+  const [state, setState] = useState<{ warning?: string; error?: string }>({})
 
   const signOut = async () => {
     try {
@@ -21,19 +21,22 @@ export function SignOut() {
   }
 
   const ask = async () => {
-    const unsent = (await countWaiting()) + countDrafts()
-    if (unsent === 0) return signOut()
-    setState({ unsent })
+    const unsent = new Set([...(await countWaiting()).keys(), ...countDrafts().keys()])
+    if (unsent.size === 0) return signOut()
+    const names = homes.filter(({ id }) => unsent.has(id)).map(({ name }) => name)
+    setState({
+      warning:
+        names.length > 0
+          ? `Some changes or photos are only on this device. To save them, open ${names.join(' and ')} while you have signal.`
+          : 'Some changes on this device are for a home that was deleted, or that another manager added.',
+    })
   }
 
   return (
     <div>
-      {state.unsent ? (
+      {state.warning ? (
         <div className="confirm" role="alert">
-          <p>
-            {state.unsent === 1 ? 'One change or photo has' : `${state.unsent} changes and photos have`} not been saved yet. Open the home while you have
-            signal to save them. If you sign out now, they are lost.
-          </p>
+          <p>{state.warning} If you sign out now, they are lost.</p>
           <div className="buttons">
             <button type="button" className="button danger" onClick={() => void signOut()}>
               Sign out anyway

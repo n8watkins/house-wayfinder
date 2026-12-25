@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { CAMERA, examplePhoto, withCameraDetails } from '../support/photos'
-import { expect, expectPhotosDrawn, managerEmail, newestCode, test, withDatabase, type Manager } from './support'
+import { expect, expectPhotosDrawn, managerEmail, newestCode, signalReturns, test, withDatabase, type Manager } from './support'
 
 /** What a manager does: map a home from one walk's photos, share it, and change their mind. */
 
@@ -15,7 +15,7 @@ function walk(...names: string[]): { name: string; mimeType: string; buffer: Buf
 }
 
 const saved = (page: Page) => expect(page.locator('.bar [role=status]')).toHaveText('Saved')
-const uploaded = (page: Page) => expect(page.getByText(/^Uploading photos/)).toHaveCount(0)
+const uploaded = (page: Page) => expect(page.getByText(/^Uploading photos|safe on this device/)).toHaveCount(0)
 const place = (page: Page, name: string) => page.locator('main').getByRole('link', { name })
 
 async function tapSpot(picture: Locator, x: number, y: number): Promise<void> {
@@ -66,6 +66,7 @@ test('maps a home from one walk, and the link leads there', async ({ page, conte
   const tray = page.getByRole('dialog')
   for (const n of [2, 3, 4, 5, 6]) await tray.getByRole('button', { name: new RegExp(`^Photo ${n} of 6`) }).click()
   await tray.getByRole('button', { name: 'Use 5 photos' }).click()
+  await expect(page.locator('.steps > li').nth(1)).toBeFocused() // the first one that needs words
   await page.getByRole('group', { name: 'Quick words for step 2' }).getByRole('button', { name: 'Go straight on' }).click()
   await expect(page.getByLabel('Directions for step 2')).toBeFocused()
   await page.keyboard.press('Enter')
@@ -91,7 +92,7 @@ test('maps a home from one walk, and the link leads there', async ({ page, conte
   await theirs.getByRole('link', { name: /Water shutoff/ }).click()
   await expect(theirs.locator('#water .do')).toHaveText([
     '1Start at the front door, the green one.', '2Go straight on', '3Down the stairs',
-    '4Go to the spot in this photo.', '5Go to the spot in this photo.', '6The red lever.',
+    '4Go on until you see this.', '5Go on until you see this.', '6The red lever.',
   ])
   await expect(theirs.locator('#water .notes li')).toHaveText(['Turn it a quarter turn.', 'Tell Dana.'])
   await expectPhotosDrawn(theirs, 'water')
@@ -122,9 +123,14 @@ test('a code is refused where it is typed, and never reaches the server', async 
   await notes.pressSequentially('21')
   await expect(page.getByText('This looks like a code: “4821”. It was not saved.')).toBeVisible()
   await expect(notes).toHaveAttribute('aria-invalid', 'true')
-  await saved(page)
+  await expect(page.locator('.bar [role=status]')).toHaveText('Not saved')
   expect(sent.join()).not.toContain('4821')
   expect(stored()).toBe('Beeps for 30 seconds.')
+
+  // Going on would lose it without a word.
+  await page.locator('.bar').getByRole('link').click()
+  await expect(notes).toBeFocused()
+  await expect(notes).toHaveValue('Beeps for 30 seconds. Code 4821')
 
   await notes.fill('Beeps for 30 seconds. Ask Dana for the code.')
   await expect(page.getByText('This looks like a code')).toHaveCount(0)
@@ -156,6 +162,62 @@ test.describe('without signal', () => {
     expect((await manager.read(home)).photos).toHaveLength(2)
   })
 
+  test('photos go on uploading from the list of homes, and signing out warns about them', async ({ signedIn: page, manager }) => {
+    const home = await manager.home('Hilltop')
+    await page.route('**/api/homes/*/photos/**', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()))
+    await page.goto(`/homes/${home}`)
+    await page.getByLabel('Choose the photos from your walk').setInputFiles(walk('front', 'hall'))
+    await expect(page.getByText('No signal. 2 photos are safe on this device and will upload when it is back.')).toBeVisible()
+    // Nothing on the map uses them, so they don't hold up the preview.
+    await page.getByRole('link', { name: 'All homes' }).click()
+    await expect(page.getByText('2 photos still on this device, waiting for signal.')).toBeVisible()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByText('To save them, open Hilltop while you have signal.')).toBeVisible()
+
+    await page.unroute('**/api/homes/*/photos/**')
+    await signalReturns(page)
+    await expect(page.getByText('Hilltop.')).toHaveCount(0)
+    expect((await manager.read(home)).photos).toHaveLength(2)
+  })
+
+  test('the preview waits for photos that are still on the way', async ({ signedIn: page, manager }) => {
+    const home = await manager.home()
+    await page.route('**/api/homes/*/photos/**', (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()))
+    await page.goto(`/homes/${home}`)
+    await page.getByRole('button', { name: 'Choose its photo' }).click()
+    await page.getByRole('dialog').getByLabel('Choose the photos from your walk').setInputFiles(walk('front'))
+    await expect(page.getByRole('img', { name: 'The front door' })).toBeVisible()
+    await saved(page)
+    await page.getByRole('button', { name: 'Preview' }).click()
+    await expect(page.getByText('Wait for 1 photo to finish uploading.')).toBeVisible()
+    await page.unroute('**/api/homes/*/photos/**')
+    await signalReturns(page)
+    await uploaded(page)
+    await page.getByRole('button', { name: 'Preview' }).click()
+    await expect(page).toHaveURL(/\/preview$/)
+  })
+
+  test('a photo that did not load says so, and comes back by itself', async ({ signedIn: page, manager }) => {
+    const home = await manager.exampleHome()
+    await page.route('**/api/homes/*/photos/**', (route) => route.abort())
+    await openPlace(page, manager, home)
+    await expect(page.getByAltText('No signal').first()).toBeVisible()
+    await page.unroute('**/api/homes/*/photos/**')
+    await signalReturns(page)
+    await expect(page.getByAltText('No signal')).toHaveCount(0)
+    await expect.poll(() => page.locator('.steps .markable img').evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  })
+
+  test('a photo that is still on another phone is not called missing', async ({ signedIn: page, manager }) => {
+    const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+    const { id, ...water } = (await manager.read(home)).places[0]!
+    const steps = [{ id: 'a', text: 'Go in', photoId: '00000000-0000-4000-8000-000000000000', mark: null }]
+    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...water, steps })
+    await page.goto(`/homes/${home}?place=${id}`)
+    await expect(page.getByRole('button', { name: 'Photo not here yet' })).toBeVisible()
+    await expect(page.getByText('If you added this photo on another phone, open this home there while it has signal.')).toBeVisible()
+  })
+
   test('a place changed on two devices waits for a choice', async ({ signedIn: page, manager }) => {
     const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
     const id = await openPlace(page, manager, home)
@@ -164,10 +226,57 @@ test.describe('without signal', () => {
 
     await page.getByLabel('Where is it, in one line?').fill('Mine')
     await expect(page.getByText('This place was changed somewhere else, so there are two versions.')).toBeVisible()
+    await expect(page.getByText('Where it is. Yours: “Mine”. The other: “Theirs”.')).toBeVisible()
     expect((await manager.read(home)).places[0]!.where).toBe('Theirs')
+
+    // Until then nothing says it is saved, wherever the manager goes.
+    await expect(page.locator('.bar [role=status]')).toHaveText('Not saved')
+    await page.goto(`/homes/${home}?share=`)
+    await page.getByRole('button', { name: 'Make link' }).click()
+    await expect(page.getByText('Some changes are not saved, so a link would not show them.')).toBeVisible()
+    expect(withDatabase((db) => db.prepare('SELECT id FROM links WHERE property_id = ?').all(home))).toEqual([])
+    await page.locator('.notice').getByRole('link', { name: 'Water shutoff' }).click()
     await page.getByRole('button', { name: 'Keep mine' }).click()
     await expect.poll(async () => (await manager.read(home)).places[0]!.where).toBe('Mine')
   })
+})
+
+test('photos are never added twice, and one that can’t be opened is mentioned', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+  await page.goto(`/homes/${home}`)
+  const photos = walk('front', 'hall', 'stairs')
+  await page.getByLabel('Choose the photos from your walk').setInputFiles(photos.slice(0, 2))
+  await expect(page.getByText('2 photos so far.')).toBeVisible()
+  await page.getByLabel('Add photos').setInputFiles(photos)
+  await expect(page.getByText('3 photos so far.')).toBeVisible()
+  await expect(page.getByText('2 photos were here already. The other one was added.')).toBeVisible()
+
+  await page.getByLabel('Add photos').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') })
+  const news = page.getByText('A PDF is not a photo. Take a screenshot of it and add that.')
+  await expect(news).toBeVisible()
+  await place(page, 'Water shutoff').click() // moving on doesn't hide it
+  await expect(news).toBeVisible()
+  await page.getByRole('button', { name: 'OK' }).click()
+  await expect(news).toHaveCount(0)
+  await uploaded(page)
+  expect((await manager.read(home)).photos).toHaveLength(3)
+})
+
+test('says how many photos were not ready when the page was closed', async ({ signedIn: page, context, manager }) => {
+  const home = await manager.home()
+  await page.goto(`/homes/${home}`)
+  const names = Array.from({ length: 30 }, () => 'front')
+  await page.getByLabel('Choose the photos from your walk').setInputFiles(walk(...names))
+  await expect(page.getByText(/^Getting photo [2-9] of 30 ready. Keep this page open.$/)).toBeVisible()
+  await page.close()
+
+  const later = await context.newPage()
+  await later.goto(`/homes/${home}`)
+  const news = later.getByText(/^\d+ photos were not added, because the page was closed too soon/)
+  const missing = Number.parseInt(await news.innerText())
+  await later.getByLabel('Add photos').setInputFiles(walk(...names))
+  await expect(later.getByText('30 photos so far.')).toBeVisible({ timeout: 15_000 })
+  await expect(later.getByText(new RegExp(`^${30 - missing} photos? (?:was|were) here already. The others were added.`))).toBeVisible()
 })
 
 test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: page, manager }) => {
@@ -178,6 +287,13 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
   await page.getByRole('button', { name: 'Add a floor' }).click()
   await page.getByRole('button', { name: /^Photo 1 of 1/ }).click()
   const plan = page.getByRole('button', { name: /^Plan of Main floor/ })
+  const isUpright = () => plan.locator('img').evaluate((image) => (image as HTMLImageElement).naturalHeight > (image as HTMLImageElement).naturalWidth)
+  const before = await isUpright()
+  for (const upright of [!before, before]) {
+    // The second time, the picture is still only on this device.
+    await page.getByRole('button', { name: 'Turn it sideways' }).click()
+    await expect.poll(isUpright).toBe(upright)
+  }
   await tapSpot(plan, 0.25, 0.75)
   await expect(page.getByText('Water shutoff is on the plan.')).toBeVisible()
   await page.getByRole('button', { name: 'Next: Gas shutoff' }).click()
@@ -190,6 +306,12 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
   expect(pins[0]!.x).toBeCloseTo(0.25, 1)
   expect(pins[0]!.y).toBeCloseTo(0.75, 1)
   expect(pins[1]).toMatchObject({ x: 0.52, y: 0.5 })
+
+  // Another floor, straight from the camera. One tap on it must not take a pin off the first.
+  await page.getByRole('button', { name: 'Add another floor' }).click()
+  await page.getByRole('dialog').getByLabel('Add photos').setInputFiles(walk('plan-lower'))
+  await expect(page.getByRole('button', { name: /^Plan of Basement/ })).toBeVisible()
+  await expect(page.getByText('Gas shutoff has its pin on Main floor.')).toBeVisible()
 })
 
 test('links are made, seen and turned off in one place', async ({ signedIn: page, manager }) => {
@@ -216,22 +338,87 @@ test('steps can be moved, taken out and put back', async ({ signedIn: page, mana
   await openPlace(page, manager, home)
   const words = () => page.locator('.steps textarea').evaluateAll((boxes) => boxes.map((box) => (box as HTMLTextAreaElement).value))
   const before = await words()
+  // The button moves with its step, and stays under the finger.
+  const up = page.getByRole('button', { name: 'Move step 4 up' })
+  await up.scrollIntoViewIfNeeded()
+  const at = (await up.boundingBox())!
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  expect(await words()).toEqual([before[2], before[0], before[1], ...before.slice(3)])
+  for (const n of [2, 3]) await page.getByRole('button', { name: `Move step ${n} down` }).click()
+  expect(await words()).toEqual(before)
+
   await page.getByRole('button', { name: 'Move step 3 up' }).click()
   expect(await words()).toEqual([before[1], before[0], ...before.slice(2)])
   await page.getByRole('button', { name: 'Remove step 2' }).click()
   expect(await words()).toEqual([before[0], ...before.slice(2)])
+  // Another one, straight after: a hurried second tap, say. Undo brings back both.
+  await page.getByRole('button', { name: 'Remove step 2' }).click()
+  await expect(page.getByText('2 steps removed.')).toBeVisible()
   await page.getByRole('button', { name: 'Undo' }).click()
   await saved(page)
   await page.reload()
   expect(await words()).toEqual([before[1], before[0], ...before.slice(2)])
 })
 
+test('the list of photos to delete offers only that', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  await manager.photo(home, 'front')
+  await page.goto(`/homes/${home}`)
+  await page.getByRole('button', { name: 'See or delete them' }).click()
+  const tray = page.getByRole('dialog')
+  await expect(tray.getByLabel('Add photos')).toHaveCount(0)
+  const total = (await manager.read(home)).photos.length
+  await tray.getByRole('button', { name: new RegExp(`^Photo ${total} of`) }).click()
+  await tray.getByRole('button', { name: 'Delete 1 photo' }).click()
+  await expect(page.getByText(`${total - 1} photos so far.`)).toBeVisible()
+  expect((await manager.read(home)).photos).toHaveLength(total - 1)
+})
+
+test('the preview says whether the alarm is on it', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  await page.goto(`/homes/${home}/preview`)
+  await expect(page.locator('body')).toContainText('alarm')
+})
+
 test('a home can be deleted, after saying what that takes with it', async ({ signedIn: page, manager }) => {
   const home = await manager.home('House to delete')
   await page.goto(`/homes/${home}`)
-  await page.getByRole('button', { name: 'Delete this home' }).click()
+  await page.getByRole('button', { name: 'Delete this home' }).dblclick() // a double tap only asks
   await expect(page.getByText('Delete House to delete, its photos and its links?')).toBeVisible()
+  await page.getByRole('button', { name: 'Keep it' }).click()
+  await expect(page.getByRole('button', { name: 'Delete this home' })).toBeFocused()
+  await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Delete everything' }).click()
   await expect(page).toHaveURL(/\/homes$/)
   await expect(page.getByRole('link', { name: 'House to delete' })).toHaveCount(0)
+})
+
+test('an alarm somebody names themselves stays off links too', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house')
+  await page.goto(`/homes/${home}`)
+  await page.getByText('Add a place').click()
+  await page.getByLabel('Something else').fill('Alarm panel')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await place(page, 'Alarm panel').click()
+  await expect(page.getByText('This place stays off every link unless you choose to include it.')).toBeVisible()
+  await page.getByLabel('Where is it, in one line?').fill('Coat closet')
+  await saved(page)
+  const { url } = await manager.link(home)
+  expect(await (await page.request.get(url!)).text()).not.toContain('Coat closet')
+})
+
+test('a form keeps what it can’t send, and says why', async ({ signedIn: page }) => {
+  await page.goto('/homes/new')
+  await page.getByLabel('Name', { exact: true }).fill('House with half a number')
+  const phone = page.getByLabel('Their phone number')
+  await phone.fill('505 55')
+  await expect(page.getByText('Finish the phone number, or leave it empty. It is not saved yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Add home' }).click()
+  await expect(phone).toBeFocused()
+  await expect(page).toHaveURL(/\/homes\/new$/)
+  await phone.fill('505 555 0148')
+  await page.getByRole('button', { name: 'Add home' }).click()
+  await expect(page.getByLabel('Their phone number')).toHaveValue('505 555 0148')
+  await expect(page.getByRole('heading', { level: 1, name: 'House with half a number' })).toBeVisible()
 })

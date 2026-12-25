@@ -8,6 +8,8 @@ import { api, ApiError, isTemporary } from './api'
  */
 export interface WaitingPhoto extends Photo {
   homeId: string
+  /** When it was chosen: the order of photos that don't say when they were taken. */
+  addedAt: number
   /** ArrayBuffers, not Blobs: Safari has lost stored Blobs. */
   small: ArrayBuffer
   full: ArrayBuffer
@@ -36,11 +38,20 @@ async function store<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) 
   })
 }
 
-/** How many photos of any home are still only on this device. */
-export const countWaiting = (): Promise<number> => store('readonly', (s) => s.count()).catch(() => 0)
+const waitingPhotos = (): Promise<WaitingPhoto[]> => store('readonly', (s) => s.getAll() as IDBRequest<WaitingPhoto[]>).catch(() => [])
 
-/** Forgets them all: signing out on a shared computer leaves nothing behind. */
-export const forgetWaiting = (): Promise<unknown> => store('readwrite', (s) => s.clear()).catch(() => undefined)
+/** How many photos are still only on this device, for each home. */
+export async function countWaiting(): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  for (const { homeId } of await waitingPhotos()) counts.set(homeId, (counts.get(homeId) ?? 0) + 1)
+  return counts
+}
+
+/** Forgets the photos of one home that was deleted, or all of them: signing out on a shared computer leaves nothing behind. */
+export async function forgetWaiting(homeId?: string): Promise<void> {
+  const gone = (await waitingPhotos()).filter((photo) => !homeId || photo.homeId === homeId)
+  await Promise.all(gone.map(({ id }) => store('readwrite', (s) => s.delete(id)).catch(() => undefined)))
+}
 
 interface QueueEvents {
   /** A photo reached the server. */
@@ -68,8 +79,9 @@ export class UploadQueue {
 
   /** Picks up what an earlier visit left behind. */
   async restore(): Promise<WaitingPhoto[]> {
-    const saved = (await store('readonly', (s) => s.getAll()).catch(() => [])) as WaitingPhoto[]
-    const mine = saved.filter((photo) => photo.homeId === this.homeId && !this.#waiting.has(photo.id))
+    const mine = (await waitingPhotos())
+      .filter((photo) => photo.homeId === this.homeId && !this.#waiting.has(photo.id))
+      .sort((a, b) => a.addedAt - b.addedAt)
     for (const photo of mine) this.#waiting.set(photo.id, photo)
     this.sendNow()
     return mine
@@ -105,7 +117,7 @@ export class UploadQueue {
     this.#sending.add(photo.id)
     const taken = photo.takenAt === null ? '' : `&taken=${photo.takenAt}`
     try {
-      await api('PUT', `/api/homes/${this.homeId}/photos/${photo.id}?small=${photo.small.byteLength}${taken}`, {
+      await api('PUT', `/api/homes/${this.homeId}/photos/${photo.id}?small=${photo.small.byteLength}&added=${photo.addedAt}${taken}`, {
         bytes: new Blob([photo.small, photo.full], { type: 'application/octet-stream' }),
         timeout: 60_000,
       })

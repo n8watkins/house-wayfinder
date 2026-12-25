@@ -10,7 +10,7 @@ import { PHOTO_SIZES, photoKey } from './photos'
  */
 export async function addExampleHome(env: CloudflareEnv, managerId: string): Promise<string> {
   const { name, contactName, contactPhone, frontText, frontPhotoId, photos, floors, places } = JUNIPER_HOUSE
-  const homeId = await createHome(env.DB, managerId, { name, contactName, contactPhone, places: [] })
+  const homeId = await createHome(env.DB, managerId, { id: crypto.randomUUID(), name, contactName, contactPhone, places: [] })
   // The example's ids are file names. Here every photo and floor gets one of its own.
   const ids = new Map([...photos, ...floors].map(({ id }) => [id, crypto.randomUUID()]))
   const idFor = (id: string) => ids.get(id)!

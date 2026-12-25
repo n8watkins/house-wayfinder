@@ -2,20 +2,22 @@
 
 import { useState, type ReactNode } from 'react'
 import { Confirm } from '@/components/Confirm'
-import { Field, notEmpty, noCodes, phoneNumber } from '@/components/Field'
-import { api } from '@/lib/client/api'
+import { Field, notEmpty, phoneNumber } from '@/components/Field'
+import { FRONT_DOOR, HOME_NAME } from '@/lib/guard'
 import { TEXT_LIMITS } from '@/lib/limits'
 import { DEFAULT_FRONT_TEXT } from '@/lib/model'
 import { checkHome, placeStatus } from '@/lib/readiness'
 import { photoUses } from '@/lib/routes'
 import { AddPhotos } from './AddPhotos'
-import { Go, useEditor } from './context'
+import { Choice } from './Choice'
+import { aboutHome, Go, useEditor } from './context'
 import { PhotoTray } from './PhotoTray'
+import { Picture } from './Picture'
 import { AddPlace, PlaceList } from './PlaceList'
 
 /** The whole job on one page, in the order it is quickest to do. Nothing has to be done in that order. */
 export function Overview() {
-  const { home, store, waiting, problems, preparing } = useEditor()
+  const { home, store, waiting, problems } = useEditor()
   const [tray, setTray] = useState<'front' | 'all' | null>(null)
   const uses = photoUses(home)
   const { shutoffsReady } = checkHome(home, waiting)
@@ -28,14 +30,9 @@ export function Overview() {
       <h1 id="view-title" tabIndex={-1}>
         {home.name}
       </h1>
-      {[problems.home, problems.photos].map(
-        (problem, i) =>
-          problem && (
-            <p className="error" role="alert" key={i}>
-              {problem.message}
-            </p>
-          )
-      )}
+      {aboutHome(problems).map((key) => (
+        <Choice about={key} what="This" key={key} />
+      ))}
 
       <Stage number={1} title="Walk the house and take photos" done={count >= 5}>
         {count === 0 ? (
@@ -55,26 +52,22 @@ export function Overview() {
           </p>
         )}
         <AddPhotos label={count === 0 ? 'Choose the photos from your walk' : 'Add photos'} />
-        {preparing && (
-          <p role="status">
-            Getting photo {preparing.done + 1} of {preparing.total} ready. Keep this page open.
-          </p>
-        )}
       </Stage>
 
       <Stage number={2} title="Front door" done={front !== undefined}>
         <p>Every route starts here.</p>
         <div className="front-door">
-          {front && <img src={store.photoUrl(front.id, 'small')} alt="The front door" width={front.width} height={front.height} />}
+          {front && <Picture photo={front} size="small" alt="The front door" />}
           <button type="button" className={front || count === 0 ? 'button' : 'button primary'} onClick={() => setTray('front')}>
             {front ? 'Use another photo' : 'Choose its photo'}
           </button>
         </div>
         <Field
           label="Which door is it?"
+          hint="No codes and no hidden keys: anyone with a link can read this."
           value={home.frontText}
           onChange={(frontText) => store.changeHome({ frontText })}
-          check={noCodes('front door')}
+          about={FRONT_DOOR}
           maxLength={TEXT_LIMITS.frontText}
           placeholder={`${DEFAULT_FRONT_TEXT.replace('.', '')}: the green one under the porch.`}
         />
@@ -111,6 +104,7 @@ export function Overview() {
           hint="A nickname, not the address: anyone with a link can see it."
           value={home.name}
           onChange={(name) => store.changeHome({ name })}
+          about={HOME_NAME}
           check={notEmpty('It needs a name.')}
           maxLength={TEXT_LIMITS.propertyName}
         />
@@ -126,6 +120,7 @@ export function Overview() {
           inputMode="tel"
           value={home.contactPhone}
           onChange={(contactPhone) => store.changeHome({ contactPhone })}
+          about={null}
           check={phoneNumber}
           maxLength={TEXT_LIMITS.contactPhone}
         />
@@ -135,7 +130,7 @@ export function Overview() {
           yes="Delete everything"
           no="Keep it"
           onYes={async () => {
-            await api('DELETE', `/api/homes/${home.id}`)
+            await store.deleteHome()
             window.location.assign('/homes')
           }}
         />
@@ -153,6 +148,7 @@ export function Overview() {
           title="Photos of this home"
           hint="Tap the ones to delete. A photo that is used on the map has to be taken off it first."
           many={{ use: (n) => (n === 0 ? 'Tap photos to delete them' : `Delete ${n === 1 ? '1 photo' : `${n} photos`}`), max: 100 }}
+          canAdd={false}
           isOff={(id) => uses.has(id) || waiting.has(id)}
           onUse={async (ids) => {
             for (const id of ids) await store.deletePhoto(id)
@@ -180,7 +176,10 @@ function Stage({ number, title, done, children }: { number: number; title: strin
 function WalkGuide() {
   return (
     <div className="guide">
-      <p>Use your phone’s own camera app, not this page. It is faster and needs no signal. You add all the photos here afterwards, in one go.</p>
+      <p>
+        Use your phone’s own camera app, not this page. It is faster and needs no signal. Afterwards, open this home on that phone and add all the
+        photos in one go.
+      </p>
       <ol>
         <li>Take one photo of the front door from outside.</li>
         <li>Walk to the water shutoff. Take a photo at every door, turn and staircase, then one of the shutoff itself.</li>

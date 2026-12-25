@@ -49,7 +49,7 @@ export class Manager {
   }
 
   async home(name = 'Test house', places: Pick<Place, 'kind' | 'label'>[] = []): Promise<string> {
-    return (await this.call<{ id: string }>('POST', '/api/homes', { name, contactName: 'Dana', contactPhone: '(505) 555-0148', places })).id
+    return (await this.call<{ id: string }>('POST', '/api/homes', { id: randomUUID(), name, contactName: 'Dana', contactPhone: '(505) 555-0148', places })).id
   }
 
   /** The finished example home, with its photos, plans and alarm. */
@@ -62,13 +62,13 @@ export class Manager {
   }
 
   link(home: string, input: Partial<{ label: string; days: number; includeAlarm: boolean }> = {}): Promise<ShareLink> {
-    return this.call('POST', `/api/homes/${home}/links`, { label: '', days: 7, includeAlarm: false, ...input })
+    return this.call('POST', `/api/homes/${home}/links`, { id: randomUUID(), label: '', days: 7, includeAlarm: false, ...input })
   }
 
   async photo(home: string, picture = 'front', bytes: { small?: Uint8Array; full?: Uint8Array } = {}): Promise<string> {
     const id = randomUUID()
     const small = bytes.small ?? examplePhoto(picture, 'small')
-    const response = await this.api.put(`/api/homes/${home}/photos/${id}?small=${small.length}`, {
+    const response = await this.api.put(`/api/homes/${home}/photos/${id}?small=${small.length}&added=${Date.now()}`, {
       data: Buffer.concat([small, bytes.full ?? examplePhoto(picture)]),
       headers: { 'Content-Type': 'application/octet-stream' },
     })
@@ -137,6 +137,11 @@ export { expect }
 /** Makes a phone's saved copy older than it is, as if it had been opened some time ago. */
 export async function ageSavedCopy(page: Page, minutes: number): Promise<void> {
   await changeSavedCopy(page, { 'X-Saved-At': String(Date.now() - minutes * 60_000) })
+}
+
+/** What a phone does when signal comes back. The page would otherwise wait a while before it tries again. */
+export async function signalReturns(page: Page): Promise<void> {
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
 }
 
 export async function changeSavedCopy(page: Page, changes: Record<string, string>): Promise<void> {

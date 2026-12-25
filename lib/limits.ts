@@ -63,5 +63,13 @@ export function offlineUntil(link: { expiresAt: number; includeAlarm: boolean },
   return Math.min(link.expiresAt, now + (link.includeAlarm ? OFFLINE_ALARM_MS : OFFLINE_MS))
 }
 
-/** Sign-in emails, counted in D1 (lib/server/sign-in-limits.ts). */
-export const SIGN_IN_LIMITS = { codesPerAddressPerHour: 5, codesPerNetworkPerDay: 30 } as const
+/** Sign-in codes and guesses, counted in D1 (lib/server/sign-in.ts). */
+export const SIGN_IN_LIMITS = {
+  /** What one network may do with one address, so a stranger somewhere else can't use up a manager's share. */
+  codesPerHour: 5,
+  guessesPerHour: 15,
+  /** One network, whatever the address. */
+  codesPerNetworkPerDay: 30,
+  /** One address, whoever asks: nobody can fill a manager's inbox. */
+  codesPerAddressPerHour: 20,
+} as const

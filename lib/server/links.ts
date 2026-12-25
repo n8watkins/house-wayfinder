@@ -46,8 +46,8 @@ export async function listLinks(env: CloudflareEnv, { homeId, managerId }: Owner
   return Promise.all(results.map((row) => toLink(env, row)))
 }
 
-export async function createLink(env: CloudflareEnv, owner: Owner, input: LinkInput): Promise<ShareLink> {
-  const id = crypto.randomUUID()
+/** Makes a link under the id the browser gave it, so trying again after a lost answer doesn't make a second one. */
+export async function createLink(env: CloudflareEnv, owner: Owner, { id, ...input }: LinkInput): Promise<ShareLink> {
   const now = Date.now()
   const row: LinkRow = {
     id,
@@ -63,7 +63,8 @@ export async function createLink(env: CloudflareEnv, owner: Owner, input: LinkIn
     `INSERT INTO links (id, property_id, token_hash, label, include_alarm, created_at, expires_at)
      SELECT ?3, id, ?4, ?5, ?6, ?7, ?8 FROM properties
      WHERE id = ?1 AND manager_id = ?2
-       AND (SELECT count(*) FROM links WHERE property_id = ?1 AND revoked_at IS NULL AND expires_at > ?7) < ?9`
+       AND (SELECT count(*) FROM links WHERE property_id = ?1 AND revoked_at IS NULL AND expires_at > ?7) < ?9
+     ON CONFLICT (id) DO NOTHING`
   )
     .bind(
       owner.homeId, owner.managerId,
@@ -71,11 +72,11 @@ export async function createLink(env: CloudflareEnv, owner: Owner, input: LinkIn
       COUNT_LIMITS.activeLinksPerProperty
     )
     .run()
-  if (meta.changes === 0) {
-    await getHome(env.DB, owner) // "not found" if it isn't theirs
-    throw new HttpError('too_many')
-  }
-  return toLink(env, row)
+  if (meta.changes > 0) return toLink(env, row)
+  await getHome(env.DB, owner) // "not found" if it isn't theirs
+  const known = (await listLinks(env, owner)).find((link) => link.id === id)
+  if (known) return known
+  throw new HttpError('too_many')
 }
 
 /** Turns a link off. It can't be turned on again; making a new one is one tap. */

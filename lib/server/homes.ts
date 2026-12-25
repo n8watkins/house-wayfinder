@@ -2,6 +2,7 @@ import 'server-only'
 import type { Kind } from '../kinds'
 import { COUNT_LIMITS } from '../limits'
 import type { Place, Property, Step } from '../model'
+import { isSameContent } from '../versions'
 import { HttpError } from './http'
 import type { HomeChanges, NewHome, PlaceInput } from './input'
 
@@ -115,27 +116,31 @@ export async function listHomes(db: D1Database, managerId: string): Promise<Home
   return results.map(({ id, name, active }) => ({ id, name, activeLinks: active }))
 }
 
-export async function createHome(db: D1Database, managerId: string, input: NewHome): Promise<string> {
-  const id = crypto.randomUUID()
+/** Adds a home under the id the browser gave it, so trying again after a lost answer doesn't add it twice. */
+export async function createHome(db: D1Database, managerId: string, { id, ...input }: NewHome): Promise<string> {
   const now = Date.now()
   const [created] = await db.batch([
     db
       .prepare(
         `INSERT INTO properties (id, manager_id, name, contact_name, contact_phone, created_at, updated_at)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6 WHERE (SELECT count(*) FROM properties WHERE manager_id = ?2) < ?7`
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6 WHERE (SELECT count(*) FROM properties WHERE manager_id = ?2) < ?7
+         ON CONFLICT (id) DO NOTHING`
       )
       .bind(id, managerId, input.name, input.contactName, input.contactPhone, now, COUNT_LIMITS.propertiesPerManager),
     ...input.places.map(({ kind, label }, i) =>
       db
         .prepare(
           `INSERT INTO places (property_id, id, kind, label, created_at, updated_at)
-           SELECT id, ?2, ?3, ?4, ?5, ?5 FROM properties WHERE id = ?1`
+           SELECT id, ?2, ?3, ?4, ?5, ?5 FROM properties WHERE id = ?1 AND manager_id = ?6 AND created_at = ?7`
         )
         // One millisecond apart keeps them in this order.
-        .bind(id, crypto.randomUUID(), kind, label, now + i)
+        .bind(id, crypto.randomUUID(), kind, label, now + i, managerId, now)
     ),
   ])
-  if (created?.meta.changes === 0) throw new HttpError('too_many')
+  if (created?.meta.changes === 0) {
+    const known = await db.prepare('SELECT 1 FROM properties WHERE id = ? AND manager_id = ?').bind(id, managerId).first()
+    if (!known) throw new HttpError('too_many')
+  }
   return id
 }
 
@@ -191,18 +196,8 @@ export async function savePlace(db: D1Database, { homeId, managerId }: Owner, pl
   const home = await getHome(db, { homeId, managerId })
   const current = home.places.find((place) => place.id === placeId)
   if (!current) throw new HttpError(input.rev === 0 ? 'too_many' : 'not_found')
-  if (current.rev === input.rev + 1 && isSame(current, input)) return current
+  if (current.rev === input.rev + 1 && isSameContent(current, input)) return current
   throw new HttpError('changed_elsewhere')
-}
-
-function isSame(place: Place, input: PlaceInput): boolean {
-  const content = ({ kind, label, absent, where, notes, steps, pin }: Omit<PlaceInput, 'rev'>) =>
-    JSON.stringify([
-      kind, label, absent, where, notes,
-      steps.map((step) => [step.id, step.text, step.photoId, step.mark?.x, step.mark?.y]),
-      pin && [pin.floorId, pin.x, pin.y],
-    ])
-  return content(place) === content(input)
 }
 
 export async function deletePlace(db: D1Database, { homeId, managerId }: Owner, placeId: string): Promise<void> {

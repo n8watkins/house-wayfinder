@@ -25,5 +25,6 @@ export function cleanLines(value: string): string {
 /** A phone number people can tap to call: 7 to 15 digits, however it is written. */
 export function isPhone(value: string): boolean {
   const digits = value.replace(/(?:x|ext\.?).*$/i, '').replace(/\D/g, '').length
-  return /^\+?[\d\s().-]{7,20}(?:\s?(?:x|ext\.?)\s?\d{1,6})?$/i.test(value) && digits >= 7 && digits <= 15
+  // Contacts apps have their own hyphens.
+  return /^\+?[\d\s().\u2010-\u2015-]{7,20}(?:\s?(?:x|ext\.?)\s?\d{1,6})?$/i.test(value) && digits >= 7 && digits <= 15
 }

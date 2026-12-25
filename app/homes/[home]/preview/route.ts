@@ -5,6 +5,7 @@ import { getHome } from '@/lib/server/homes'
 import { HttpError } from '@/lib/server/http'
 import { isId } from '@/lib/server/input'
 import { getVerifiedSession } from '@/lib/server/session'
+import { isMapped } from '@/lib/model'
 import { renderSharePage } from '@/lib/share/render'
 import { buildShareView } from '@/lib/share/view'
 
@@ -18,12 +19,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ home
   try {
     const property = await getHome(env.DB, { managerId: session.userId, homeId: home })
     const includeAlarm = new URL(request.url).searchParams.get('alarm') === '1'
+    const hasAlarm = property.places.some((place) => place.kind === 'alarm' && isMapped(place))
     const page = await renderSharePage(buildShareView(property, { includeAlarm }), {
       mode: 'preview',
       photos: `/api/homes/${home}/photos/`,
       cache: await cacheName(`preview:${home}`),
       offlineUntil: 0,
-      editor: `/homes/${home}`,
+      preview: { editor: `/homes/${home}`, alarm: hasAlarm ? (includeAlarm ? 'shown' : 'left out') : null },
     })
     return new Response(page.body, { headers: page.headers })
   } catch (error) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ChangeEvent } from 'react'
+import type { ChangeEvent } from 'react'
 import { useEditor } from './context'
 
 interface AddPhotosProps {
@@ -15,16 +15,14 @@ interface AddPhotosProps {
  * hand over its HEIC photos as JPEGs.
  */
 export function AddPhotos({ label = 'Add photos', onAdded }: AddPhotosProps) {
-  const { store, preparing } = useEditor()
-  const [failed, setFailed] = useState(0)
+  const { store, preparing, photoNews } = useEditor()
 
   const add = async ({ target }: ChangeEvent<HTMLInputElement>) => {
     const files = [...(target.files ?? [])]
     target.value = '' // so the same photo can be chosen again
     if (files.length === 0) return
-    const added = await store.addFiles(files)
-    setFailed(added.failed)
-    onAdded?.(added.ids)
+    const ids = await store.addFiles(files)
+    onAdded?.(ids)
   }
 
   return (
@@ -39,9 +37,10 @@ export function AddPhotos({ label = 'Add photos', onAdded }: AddPhotosProps) {
           <input type="file" accept="image/jpeg" capture="environment" disabled={preparing !== null} onChange={add} />
         </label>
       </div>
-      {failed > 0 && (
+      {/* The tray covers the top of the page, which says it everywhere else. */}
+      {onAdded && photoNews && (
         <p className="error" role="alert">
-          We could not open {failed === 1 ? '1 photo' : `${failed} photos`}. Try again, or take a new one. Any others were added.
+          {photoNews}
         </p>
       )}
     </div>
