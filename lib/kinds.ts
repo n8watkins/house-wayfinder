@@ -66,7 +66,7 @@ export const KIND_INFO: Record<Kind, KindInfo> = {
     name: 'Something else',
     whereExample: 'Kitchen, right of the back door',
     notesHint: 'How it works, and what not to touch.',
-    notesExample: 'Anything worth knowing once they are standing there.',
+    notesExample: 'Press the black button to reset it.',
   },
 }
 

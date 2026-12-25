@@ -51,7 +51,7 @@ export function NewHomeForm() {
         about={HOME_NAME}
         check={notEmpty('It needs a name.')}
         maxLength={TEXT_LIMITS.propertyName}
-        placeholder="Juniper House"
+        example="Juniper House"
         required
       />
       <Field
@@ -59,7 +59,7 @@ export function NewHomeForm() {
         value={contactName}
         onChange={setContactName}
         maxLength={TEXT_LIMITS.contactName}
-        placeholder="Dana"
+        example="Dana"
       />
       <Field
         label="Their phone number"

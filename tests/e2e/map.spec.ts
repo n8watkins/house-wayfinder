@@ -65,6 +65,8 @@ test('maps a home from one walk, and the link leads there', { tag: '@desktop' },
   await page.getByRole('button', { name: 'Choose photos' }).click()
   const tray = page.getByRole('dialog')
   for (const n of [2, 3, 4, 5, 6]) await tray.getByRole('button', { name: new RegExp(`^Photo ${n} of 6`) }).click()
+  // The front door is step 1, so the numbers here are the ones the steps get.
+  await expect(tray.getByRole('button', { name: /^Photo 2 of 6.*Chosen as number 2/ })).toBeVisible()
   await tray.getByRole('button', { name: 'Use 5 photos' }).click()
   const tip = page.getByText('Quicker than typing: tap the microphone on your keyboard and say it.')
   if (project.name === 'phone') await expect(tip).toBeInViewport({ ratio: 1 })
@@ -74,7 +76,11 @@ test('maps a home from one walk, and the link leads there', { tag: '@desktop' },
   await expect(page.getByLabel('Directions for step 2')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByLabel('Directions for step 3')).toBeFocused()
+  await page.keyboard.type('Take the third door')
+  await expect(page.getByText('Doors are easy to miscount.')).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.type('Down the stairs')
+  await expect(page.getByText('Doors are easy to miscount.')).toHaveCount(0)
   await page.getByLabel('Directions for step 6').fill('The red lever.')
   await tapSpot(page.getByRole('button', { name: /^Photo for step 6/ }), 0.4, 0.6)
   await page.getByLabel('What should they do there?').fill('Turn it a quarter turn.\nTell Dana.')
@@ -87,6 +93,13 @@ test('maps a home from one walk, and the link leads there', { tag: '@desktop' },
   await page.getByRole('button', { name: 'Make link' }).click()
   await expect(page.getByRole('heading', { name: 'Link ready' })).toBeVisible()
   const url = await page.locator('.ready a.url').innerText()
+  // What gets copied is what is on the screen.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.getByRole('button', { name: 'Copy message and link' }).click()
+  await expect(page.getByText('Copied')).toBeVisible()
+  const message = await page.evaluate(() => navigator.clipboard.readText())
+  expect(message).toMatch(/^Test house: how to get from the front door .* It works until \w+ \d+(?:, \d+)?\.\nhttp/)
+  expect(message.split('\n')).toEqual([await page.locator('.ready .message p').innerText(), url])
 
   // Someone else opens it, on a phone that has never been here.
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 } })
@@ -298,7 +311,7 @@ test('says how many photos were not ready when the page was closed', async ({ si
   await page.goto(`/homes/${home}`)
   const names = Array.from({ length: 30 }, () => 'front')
   await page.getByLabel('Choose the photos from your walk').setInputFiles(walk(...names))
-  await expect(page.getByText(/^Getting photo [2-9] of 30 ready. Keep this page open.$/)).toBeVisible()
+  await expect(page.getByText(/^Getting photo [2-9] of 30 ready. You can carry on, but keep this page open.$/)).toBeVisible()
   await page.close()
 
   const later = await context.newPage()
@@ -332,6 +345,11 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
   await page.keyboard.press('ArrowRight')
   await expect(page.getByText('Gas shutoff is on the plan.')).toBeVisible()
   await saved(page)
+  // Choosing one from the list: black, and not washed out by the finger that is still on it.
+  const chip = page.getByRole('group', { name: 'Which place to pin' }).getByRole('button', { name: /^Water shutoff/ })
+  await chip.click()
+  await expect(chip).toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await page.getByRole('button', { name: /^Gas shutoff/ }).click()
 
   const pins = (await manager.read(home)).places.map(({ pin }) => pin!)
   expect(pins[0]!.x).toBeCloseTo(0.25, 1)
@@ -353,6 +371,8 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
   await expect(page.getByText('To turn the picture, remove its pins first.')).toBeAttached()
   await page.getByRole('button', { name: 'Remove pin' }).click()
   await expect(page.getByRole('button', { name: 'Turn it sideways' })).toBeVisible()
+  await page.getByRole('link', { name: 'Done' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Test house' })).toBeFocused()
 })
 
 test('links are made, seen and turned off in one place', async ({ signedIn: page, manager }) => {
@@ -365,6 +385,9 @@ test('links are made, seen and turned off in one place', async ({ signedIn: page
   await page.getByRole('button', { name: 'Make link' }).click()
   const url = await page.locator('.ready a.url').innerText()
   expect((await page.request.get(url)).status()).toBe(200)
+  const ready = page.getByRole('region', { name: 'Link ready' })
+  await expect(ready).toContainText('The address.')
+  await expect(ready).not.toContainText('The alarm, by phone')
 
   await expect(page.locator('.links')).toContainText('Shows where the alarm is.')
   await page.getByRole('button', { name: 'Turn this link off' }).click()
@@ -372,6 +395,38 @@ test('links are made, seen and turned off in one place', async ({ signedIn: page
   await page.getByRole('button', { name: 'Turn it off' }).click()
   await expect(page.getByText('Links that have ended (1)')).toBeVisible()
   expect((await page.request.get(url)).status()).toBe(410)
+
+  // Nobody should walk into an alarm that the link says nothing about.
+  await page.getByRole('button', { name: 'Make link' }).click()
+  await expect(ready).toContainText('The alarm, by phone, if it will be on when they arrive.')
+})
+
+test('a step can get another photo', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  const id = await openPlace(page, manager, home)
+  const steps = async () => (await manager.read(home)).places.find((place) => place.id === id)!.steps
+  const before = await steps()
+  await page.getByRole('button', { name: 'Circle a spot on photo 2' }).click()
+  await page.getByRole('button', { name: 'Use another photo' }).first().click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Photo 1 of/ }).click()
+  await saved(page)
+  const [first, ...others] = await steps()
+  // Its words stay. The circle was around something on the other photo.
+  expect(first).toMatchObject({ id: before[0]!.id, text: before[0]!.text, mark: null })
+  expect(first!.photoId).not.toBe(before[0]!.photoId)
+  expect(others).toEqual(before.slice(1))
+})
+
+test('says how much still fits before it cuts anything off', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  await openPlace(page, manager, home)
+  const line = page.getByLabel('Where is it, in one line?')
+  await line.fill('x'.repeat(110))
+  await expect(page.getByText('10 letters left.')).toBeVisible()
+  await line.press('End')
+  await page.keyboard.type('Bring a wrench')
+  await expect(page.getByText('That is as long as it can be. Anything after it was left out.')).toBeVisible()
+  await expect(line).toHaveValue(`${'x'.repeat(110)}Bring a wr`)
 })
 
 test('photos added to a finished route go in before the place itself', async ({ signedIn: page, manager }) => {

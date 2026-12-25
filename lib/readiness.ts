@@ -75,12 +75,9 @@ export function checkHome(home: Property, waiting: ReadonlySet<string>): Readine
     const fix = whatIsMissing(place, photos)
     if (fix) better.push({ text: `${place.label}: ${fix}.`, go: toPlace(place) })
   }
-  const unpinned = mapped.filter((place) => !place.pin)
-  if (home.floors.length > 0 && unpinned.length > 0) {
-    better.push({
-      text: `${count(unpinned.length, 'place has', 'places have')} no pin on a floor plan.`,
-      go: { view: 'plan', place: unpinned[0]!.id },
-    })
+  // Once some have one, the others may well be outside or on a floor without a plan.
+  if (home.floors.length > 0 && mapped.length > 0 && mapped.every((place) => !place.pin)) {
+    better.push({ text: 'Drop a pin for each place on the floor plan.', go: { view: 'plan', place: mapped[0]!.id } })
   }
   if (!home.contactPhone) {
     better.push({ text: 'Add a phone number, in case someone gets stuck.', go: { view: 'overview' } })

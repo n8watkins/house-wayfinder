@@ -27,6 +27,12 @@ for (const path of ['/', '/sign-in', '/s/demo', '/s/demo#water', '/s/demo#gas', 
   })
 }
 
+test('the front page says where to begin', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Map your home' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
+})
+
 test.describe('a page that is not there', () => {
   test.use({ expectErrors: true }) // browsers report the 404 itself
 

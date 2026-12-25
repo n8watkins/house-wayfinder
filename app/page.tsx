@@ -78,6 +78,9 @@ export default function LandingPage() {
               <li>Tap the photos in the order you walked, and say what to do at each one.</li>
               <li>Send a link that ends when the job does. You can turn it off sooner.</li>
             </ol>
+            <a className="button" href="/sign-in">
+              Map your home
+            </a>
           </div>
           <div>
             <h2>What it never keeps</h2>

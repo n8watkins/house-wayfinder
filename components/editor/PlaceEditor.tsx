@@ -9,6 +9,7 @@ import { aboutPlace, KIND_INFO, KINDS, mentionsAlarm } from '@/lib/kinds'
 import { TEXT_LIMITS } from '@/lib/limits'
 import type { Place } from '@/lib/model'
 import { nextPlace } from '@/lib/readiness'
+import { linesThere } from '@/lib/safety'
 import { Choice } from './Choice'
 import { Go, useEditor } from './context'
 import { Steps } from './Steps'
@@ -22,6 +23,7 @@ export function PlaceEditor({ place }: { place: Place }) {
   const next = nextPlace(home, place.id)
   const isStarted = place.absent || place.steps.length > 0
   const floor = home.floors.find(({ id }) => id === place.pin?.floorId)
+  const advice = linesThere(place.kind, [place.notes])
 
   return (
     <>
@@ -65,7 +67,7 @@ export function PlaceEditor({ place }: { place: Place }) {
             onChange={(where) => store.changePlace(place.id, { where })}
             about={about}
             maxLength={TEXT_LIMITS.where}
-            placeholder={info.whereExample}
+            example={info.whereExample}
           />
           <Steps place={place} />
           <section>
@@ -77,8 +79,9 @@ export function PlaceEditor({ place }: { place: Place }) {
               onChange={(notes) => store.changePlace(place.id, { notes })}
               about={about}
               maxLength={TEXT_LIMITS.notes}
-              placeholder={info.notesExample}
+              example={info.notesExample}
             />
+            {advice.length > 0 && <p className="hint">Links add this below it: “{advice.join(' ')}”</p>}
             <p className="warning">
               Never write alarm, door, gate or lockbox codes here, or where a key is hidden. Anyone with the link could read it. Say those by phone
               instead.

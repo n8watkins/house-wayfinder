@@ -69,7 +69,7 @@ export function Overview() {
           onChange={(frontText) => store.changeHome({ frontText })}
           about={FRONT_DOOR}
           maxLength={TEXT_LIMITS.frontText}
-          placeholder={`${DEFAULT_FRONT_TEXT.replace('.', '')}: the green one under the porch.`}
+          example={`${DEFAULT_FRONT_TEXT.replace('.', '')}: the green one under the porch.`}
         />
       </Stage>
 
@@ -91,7 +91,11 @@ export function Overview() {
       </Stage>
 
       <Stage number={5} title="Check and share">
-        {shutoffsReady && todo > 0 && <p>The shutoffs are ready. You can share now and finish the rest later.</p>}
+        <p>
+          {shutoffsReady && todo > 0
+            ? 'The shutoffs are ready. You can make a link now and finish the rest later.'
+            : 'Make a link for each person here, and turn it off when the job is done.'}
+        </p>
         <Go to={{ view: 'share' }} className="button primary">
           Check and share
         </Go>

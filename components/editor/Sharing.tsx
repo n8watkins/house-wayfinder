@@ -6,7 +6,7 @@ import { Field } from '@/components/Field'
 import { LocalTime, shortDate, useInBrowser } from '@/components/LocalTime'
 import { QrCode } from '@/components/QrCode'
 import { DEFAULT_LINK_DAYS, LINK_DAYS, MAX_ALARM_LINK_DAYS, offlineUntil, TEXT_LIMITS, type LinkDays } from '@/lib/limits'
-import { isMapped, type ShareLink } from '@/lib/model'
+import { isMapped, type Place, type ShareLink } from '@/lib/model'
 import { checkHome, type Check } from '@/lib/readiness'
 import { tellingLines } from '@/lib/share/view'
 import { Go, useEditor } from './context'
@@ -21,6 +21,7 @@ export function Sharing() {
   const working = useRef<HTMLHeadingElement>(null)
   const [now] = useState(() => Date.now())
   const { needed, better, shutoffsReady } = checkHome(home, waiting)
+  const hasAlarm = home.places.some(isMappedAlarm)
   const isOver = (link: ShareLink) => link.revokedAt !== null || link.expiresAt <= now
   const active = links.filter((link) => !isOver(link) && link.id !== made)
   const over = links.filter(isOver)
@@ -51,9 +52,14 @@ export function Sharing() {
             It works until <LocalTime time={fresh.expiresAt} withClock />. Anyone who has it can open it.
           </p>
           <SendLink link={fresh} />
+          <h3>Tell them yourself</h3>
+          <ul>
+            <li>The address. The link only has the name {home.name}.</li>
+            {hasAlarm && !fresh.includeAlarm && <li>The alarm, by phone, if it will be on when they arrive. The link doesn’t mention it.</li>}
+          </ul>
           <h3>Try it now</h3>
           <ol>
-            <li>Open it on another phone. Scanning the code is quickest.</li>
+            <li>Open it on another phone. Scanning the QR code is quickest.</li>
             <li>Wait until it says it is saved on the phone.</li>
             <li>Turn on airplane mode and open it again.</li>
           </ol>
@@ -78,7 +84,10 @@ export function Sharing() {
           {active.map((link) => (
             <li key={link.id}>
               <LinkFacts link={link} />
-              <SendLink link={link} />
+              <details>
+                <summary>Send it again</summary>
+                <SendLink link={link} />
+              </details>
               <TurnOff link={link} onDone={onTurnedOff} />
             </li>
           ))}
@@ -135,7 +144,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
   const [days, setDays] = useState<LinkDays>(DEFAULT_LINK_DAYS)
   const [includeAlarm, setIncludeAlarm] = useState(false)
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false })
-  const hasAlarm = home.places.some((place) => place.kind === 'alarm' && isMapped(place))
+  const hasAlarm = home.places.some(isMappedAlarm)
   const telling = tellingLines(home, { includeAlarm })
   /** The link that was asked for last. Asking for the same one again, because the answer got lost, doesn't make another. */
   const asked = useRef({ for: '', id: '' })
@@ -169,7 +178,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
           value={label}
           onChange={setLabel}
           maxLength={TEXT_LIMITS.linkLabel}
-          placeholder="Sam, plumber"
+          example="Sam, plumber"
         />
         <fieldset>
           <legend>How long should it work?</legend>
@@ -202,8 +211,8 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
               Show where the alarm is
             </label>
             <p className="warning">
-              Only for someone who is working on the alarm, and for 30 days at most. Never send the alarm code in the same message, or write it
-              anywhere here.
+              Only for someone who has to switch it off or work on it, and for 30 days at most. Never send the alarm code in the same message, or
+              write it anywhere here.
             </p>
           </>
         )}
@@ -234,6 +243,8 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
   )
 }
 
+const isMappedAlarm = (place: Place) => place.kind === 'alarm' && isMapped(place)
+
 function LinkFacts({ link }: { link: ShareLink }) {
   const isOff = link.revokedAt !== null
   return (
@@ -258,24 +269,33 @@ function LinkFacts({ link }: { link: ShareLink }) {
 function SendLink({ link }: { link: ShareLink }) {
   const { home } = useEditor()
   const inBrowser = useInBrowser()
-  const [showCode, setShowCode] = useState(false)
+  const [showQr, setShowQr] = useState(false)
   const [said, setSaid] = useState('')
   const { url } = link
   if (!url) return <p className="hint">This link still works, but it can’t be shown again. Make a new one to send it to someone else.</p>
 
-  const words = `Directions inside ${home.name}, starting at the front door. Open this before you go: it then works without signal too.`
+  // The browser knows the day it ends there. The server would have to guess the time zone.
+  const until = inBrowser ? ` It works until ${shortDate(link.expiresAt)}.` : ''
+  const words = `${home.name}: how to get from the front door to the shutoffs, photo by photo. Open this before you go, then it works without signal too.${until}`
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(`${words}\n${url}`)
       setSaid('Copied')
     } catch {
-      setSaid('Copying did not work here. Press and hold the link below to copy it.')
+      setSaid('Copying did not work here. Press and hold the link above to copy it.')
     }
   }
   const canSend = inBrowser && typeof navigator.share === 'function'
 
   return (
     <div className="send">
+      <div className="message">
+        <p>{words}</p>
+        {/* A full load, not a route change: share pages are not part of this app. */}
+        <a className="url" href={url}>
+          {url}
+        </a>
+      </div>
       <div className="buttons">
         {canSend && (
           // Closing the phone's share sheet also "fails", so there is nothing to report.
@@ -286,16 +306,12 @@ function SendLink({ link }: { link: ShareLink }) {
         <button type="button" className={canSend ? 'button' : 'button primary'} onClick={() => void copy()}>
           Copy message and link
         </button>
-        <button type="button" className="button" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
-          {showCode ? 'Hide the code to scan' : 'Show a code to scan'}
+        <button type="button" className="button" aria-expanded={showQr} onClick={() => setShowQr(!showQr)}>
+          {showQr ? 'Hide the QR code' : 'Show a QR code'}
         </button>
       </div>
       <p role="status">{said}</p>
-      {showCode && <QrCode text={url} label={`Code that opens the link for ${link.label || home.name}`} />}
-      {/* A full load, not a route change: share pages are not part of this app. */}
-      <a className="url" href={url}>
-        {url}
-      </a>
+      {showQr && <QrCode text={url} label={`QR code that opens the link for ${link.label || home.name}`} />}
     </div>
   )
 }

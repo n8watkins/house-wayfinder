@@ -35,6 +35,15 @@ function findStep(home: Property, photoId: string, next: string): Step | undefin
   }
 }
 
+/**
+ * "The third door on the right" is where people hesitate most: from the front
+ * door, the first one is beside them and out of sight. What a door looks like
+ * is hard to get wrong.
+ */
+export const countsDoors = (text: string): boolean =>
+  /\b(?:first|second|third|fourth|fifth|sixth|[1-9](?:st|nd|rd|th)) (?:(?!floor)\w+ )?(?:door|doorway|opening|room)\b/i.test(text) &&
+  !/\b(?:white|black|brown|gr[ae]y|blue|green|red|yellow|wood|wooden|glass|metal|steel|sliding|double|sign|with|past|after|opposite|next to)\b/i.test(text)
+
 /** Words written for this photo in other routes: offered, never filled in, because this route may turn elsewhere. */
 export function earlierWords(home: Property, place: Place, photoId: string | null): string[] {
   if (!photoId) return []

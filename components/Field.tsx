@@ -32,6 +32,8 @@ interface FieldProps extends Native {
   /** Anything else that has to be right. */
   check?: TextCheck
   hint?: ReactNode
+  /** Shown in the empty box, and called an example so that nobody takes it for something already filled in. */
+  example?: string
   /** Several lines. Otherwise long text still wraps, but Enter means "done". */
   lines?: boolean
   onEnter?: (box: HTMLTextAreaElement) => void
@@ -42,7 +44,7 @@ interface FieldProps extends Native {
  * turns down, stays in the box and nowhere else: it isn't saved, not even on
  * this device. The sentences around a code are.
  */
-export function Field({ label, hideLabel, value, onChange, about, check, hint, lines, onEnter, ...native }: FieldProps) {
+export function Field({ label, hideLabel, value, onChange, about, check, hint, example, lines, onEnter, ...native }: FieldProps) {
   const id = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   const inBrowser = useInBrowser()
@@ -69,6 +71,8 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, l
   useEffect(() => box.current?.setCustomValidity(refused?.why ?? ''), [refused])
 
   const shown = refused?.text ?? value
+  const { maxLength = Infinity } = native
+  const left = maxLength - shown.length
   useEffect(() => {
     // Phones that can't size a box to its text by themselves (iOS before 26).
     const element = box.current
@@ -101,6 +105,7 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, l
         autoComplete="off"
         // React never hears about text typed before it has started, so wait for it.
         readOnly={!inBrowser}
+        placeholder={example && `For example: ${example}`}
         {...native}
         value={shown}
         aria-invalid={refused !== null || undefined}
@@ -113,11 +118,12 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, l
         onKeyDown={onKeyDown}
         onChange={(event) => edit(lines ? event.target.value : event.target.value.replace(/\s*\n\s*/g, ' '))}
       />
-      {native.maxLength !== undefined && shown.length >= native.maxLength && (
+      {left <= 0 && (
         <p className="hint" role="status">
           That is as long as it can be. Anything after it was left out.
         </p>
       )}
+      {typing && left > 0 && left <= Math.min(20, maxLength * 0.15) && <p className="hint">{left === 1 ? '1 letter' : `${left} letters`} left.</p>}
       <div id={`${id}-error`} role="alert">
         {refused && <Refusal key={refused.text} box={id} why={refused.why} typing={typing} />}
       </div>

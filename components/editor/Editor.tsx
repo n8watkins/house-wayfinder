@@ -193,7 +193,7 @@ function Uploads() {
   if (preparing) {
     return (
       <p className="notice" role="status">
-        Getting photo {preparing.done + 1} of {preparing.total} ready. Keep this page open.
+        Getting photo {preparing.done + 1} of {preparing.total} ready. You can carry on, but keep this page open.
       </p>
     )
   }

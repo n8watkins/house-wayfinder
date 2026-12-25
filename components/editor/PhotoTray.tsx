@@ -10,8 +10,8 @@ import { Picture } from './Picture'
 interface PhotoTrayProps {
   title: string
   hint?: ReactNode
-  /** Choose several, numbered in the order they are tapped. Otherwise one tap chooses and closes. */
-  many?: { use: (count: number) => string; max: number }
+  /** Choose several, numbered in the order they are tapped, starting at `first`. Otherwise one tap chooses and closes. */
+  many?: { use: (count: number) => string; max: number; first?: number }
   /** Offers to add photos. The ones added to a route are then chosen for it. */
   canAdd?: boolean
   /** Photos that can't be chosen here. */
@@ -98,7 +98,7 @@ export function PhotoTray({ title, hint, many, canAdd = true, isOff, onUse, onCl
                   {at >= 0 && (
                     <b>
                       <span className="unseen">Chosen as number </span>
-                      {at + 1}
+                      {at + (many?.first ?? 1)}
                     </b>
                   )}
                   {used && (

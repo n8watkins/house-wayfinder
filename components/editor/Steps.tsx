@@ -8,7 +8,7 @@ import { Ring } from '@/components/Marks'
 import { aboutPlace } from '@/lib/kinds'
 import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
 import { DEFAULT_FRONT_TEXT, type Place, type Step } from '@/lib/model'
-import { earlierWords, stepsFromPhotos } from '@/lib/routes'
+import { countsDoors, earlierWords, stepsFromPhotos } from '@/lib/routes'
 import { Go, useEditor } from './context'
 import { PhotoTray } from './PhotoTray'
 import { Picture } from './Picture'
@@ -30,6 +30,7 @@ export function Steps({ place }: { place: Place }) {
   const room = COUNT_LIMITS.stepsPerPlace - steps.length
   // Once the last photo is circled, the way ends there. What is added after that belongs before it.
   const isFinished = Boolean(steps.at(-1)?.mark)
+  const addAt = isFinished ? steps.length - 1 : steps.length
 
   /** The step to go to once it is on the page and the tray is out of the way. */
   const arriving = useRef<string | null>(null)
@@ -72,8 +73,7 @@ export function Steps({ place }: { place: Place }) {
   }
 
   const add = (more: Step[]) => {
-    const at = isFinished ? steps.length - 1 : steps.length
-    setSteps([...steps.slice(0, at), ...more, ...steps.slice(at)])
+    setSteps([...steps.slice(0, addAt), ...more, ...steps.slice(addAt)])
     setRemoved([])
     arriving.current = more[0]?.id ?? null
   }
@@ -159,10 +159,13 @@ export function Steps({ place }: { place: Place }) {
             (isFinished ? (
               <>These go in just before the last photo, the one of the {place.label.toLowerCase()}. You can move them afterwards.</>
             ) : (
-              <>Tap the photos in the order you walk. The last one should show the {place.label.toLowerCase()} itself.</>
+              <>
+                Tap the photos in the order you walk. The front door is number 1 already, and the last one should show the{' '}
+                {place.label.toLowerCase()} itself.
+              </>
             ))
           }
-          many={choosing === 'more' ? { use: useLabel, max: room } : undefined}
+          many={choosing === 'more' ? { use: useLabel, max: room, first: addAt + 2 } : undefined}
           onUse={onUse}
           onClose={() => setChoosing(null)}
         />
@@ -248,14 +251,21 @@ function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoose
         </button>
       )}
       {photo && large && (
-        <p className="hint">
-          {step.mark ? 'Circle placed. Tap somewhere else to move it.' : last ? 'Tap the exact spot on the photo.' : 'Tap what they should look for.'}{' '}
-          {step.mark && (
-            <button type="button" className="text" onClick={removeMark}>
-              Remove circle
+        <div>
+          <p className="hint">
+            {step.mark ? 'Circle placed. Tap somewhere else to move it.' : last ? 'Tap the exact spot on the photo.' : 'Tap what they should look for.'}
+          </p>
+          <div className="buttons">
+            {step.mark && (
+              <button type="button" className="text" onClick={removeMark}>
+                Remove circle
+              </button>
+            )}
+            <button type="button" className="text" onClick={onChoosePhoto}>
+              Use another photo
             </button>
-          )}
-        </p>
+          </div>
+        </div>
       )}
       <div className="words">
         {step.photoId && !photo && (
@@ -272,7 +282,17 @@ function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoose
           onEnter={onEnter}
           placeholder={last ? 'What do they look for here?' : 'What do they do here?'}
         />
-        {tip && <p className="hint touch-only">Quicker than typing: tap the microphone on your keyboard and say it.</p>}
+        {!step.mark && countsDoors(step.text) && (
+          <p className="hint" role="status">
+            Doors are easy to miscount. {photo ? 'Circle this one on the photo, or say what it looks like.' : 'Say what this one looks like.'}
+          </p>
+        )}
+        {tip && step.text === '' && (
+          <p className="hint">
+            A few words are enough, because the photo shows the rest.
+            <span className="touch-only"> Quicker than typing: tap the microphone on your keyboard and say it.</span>
+          </p>
+        )}
         {step.text === '' && (
           <div className="phrases" role="group" aria-label={`Quick words for step ${number}`}>
             {[...earlierWords(home, place, step.photoId), ...(last ? ON_ARRIVAL : ON_THE_WAY)].map((words) => (
@@ -296,9 +316,11 @@ function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoose
             Circle
           </button>
         )}
-        <button type="button" aria-label={`${step.photoId ? 'Swap' : 'Add'} the photo for step ${number}`} onClick={onChoosePhoto}>
-          {step.photoId ? 'Swap' : 'Add'}
-        </button>
+        {!photo && (
+          <button type="button" aria-label={`${step.photoId ? 'Use another' : 'Add a'} photo for step ${number}`} onClick={onChoosePhoto}>
+            {step.photoId ? 'Use another photo' : 'Add a photo'}
+          </button>
+        )}
         <button type="button" aria-label={`Remove step ${number}`} onClick={onRemove}>
           Remove
         </button>

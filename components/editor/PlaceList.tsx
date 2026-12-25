@@ -74,7 +74,7 @@ export function AddPlace() {
           value={label}
           onChange={setLabel}
           maxLength={TEXT_LIMITS.label}
-          placeholder="Pool pump"
+          example="Pool pump"
         />
         <button type="submit" className="button">
           Add

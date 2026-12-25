@@ -86,7 +86,8 @@ p .text { display: inline-block; min-height: 0; padding: 0.625rem 0; }
   display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; min-height: 2.75rem; min-width: 2.75rem; padding: 0.375rem 0.875rem;
   border: 2px solid #000; border-radius: 0.5rem; background: #fff; font-weight: 600; line-height: 1.2; cursor: pointer;
 }
-.phrases button:hover, .tabs button:hover, .tools button:hover, .choices span:hover { background: #ececec; }
+/* A tap leaves "hover" behind on a phone, so it must never outrank "chosen": white words on pale grey. */
+:where(.phrases, .tabs, .tools) button:hover, :where(.choices) span:hover { background: #ececec; }
 .phrases [aria-pressed='true'], .tabs [aria-pressed='true'], .choices input:checked + span { background: #000; color: #fff; }
 .tools { gap: 0.375rem; }
 .tools button { padding: 0.375rem 0.5rem; border-color: var(--hair); font-size: 0.9375rem; }
@@ -107,6 +108,8 @@ p .text { display: inline-block; min-height: 0; padding: 0.625rem 0; }
   border: 2px solid #000; border-radius: 0.5rem; background: #fff; line-height: 1.35;
 }
 .field textarea { field-sizing: content; max-height: 60vh; resize: none; }
+/* Clear of the line around the box while somebody types in it. */
+.field textarea ~ .hint, .field ~ .hint { margin-top: 0.625rem; }
 .field [aria-invalid='true'] { border-width: 4px; }
 ::placeholder { color: #6b6b6b; opacity: 1; }
 .code { max-width: 12rem; font-size: 1.75rem; font-weight: 700; letter-spacing: 0.15em; }
@@ -228,10 +231,14 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 /* An empty box: something still to do. */
 .checks li::before { content: ''; position: absolute; top: 0.9375rem; left: 0; width: 1rem; height: 1rem; border: 2px solid #000; }
 .ready { padding: 1.25rem 1rem; border: 3px solid #000; border-radius: var(--round); }
-.ready ol { list-style: decimal; padding-left: 1.5rem; }
+.ready ol, .ready ul { padding-left: 1.5rem; }
+.ready ol { list-style: decimal; }
+.ready ul { list-style: disc; }
 .links > li { padding: 1rem 0; border-top: 1px solid var(--hair); }
 .links > li > * + * { margin-top: 0.75rem; }
-.send > * + * { margin-top: 0.5rem; }
+.send > * + * { margin-top: 0.75rem; }
+/* What goes out with the link, as it will arrive. */
+.message { padding: 0.75rem 1rem; border-radius: 0.25rem 1rem 1rem 1rem; background: #ececec; line-height: 1.4; }
 .url { display: block; font-size: 0.9375rem; color: var(--quiet); overflow-wrap: anywhere; }
 .qr { display: block; width: 100%; max-width: 18rem; border: 2px solid #000; border-radius: 0.5rem; }
 
@@ -267,6 +274,7 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .landing h2 { font-size: 1.625rem; }
 .landing .panels, .landing .pair { margin-top: 3rem; }
 .landing .guide { margin-top: 0.75rem; }
+.landing .guide + .button { margin-top: 1.25rem; }
 .pair > div + div { margin-top: 2.5rem; }
 .pair h2 + p { margin-top: 0.75rem; }
 .landing footer { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1rem 2.5rem; font-weight: 700; }

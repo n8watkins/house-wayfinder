@@ -4,7 +4,7 @@ import { captureTime } from '@/lib/client/image'
 import { Saver, type Outcome } from '@/lib/client/saver'
 import { safeNext } from '@/lib/next-address'
 import { checkHome, nextPlace, placeStatus } from '@/lib/readiness'
-import { earlierWords, photoUses, stepsFromPhotos } from '@/lib/routes'
+import { countsDoors, earlierWords, photoUses, stepsFromPhotos } from '@/lib/routes'
 import { cleanLine, cleanLines, isPhone } from '@/lib/text'
 import { aHome, aPhoto, aPlace, aStep } from '../support/home'
 import { examplePhoto, withCameraDetails } from '../support/photos'
@@ -28,6 +28,13 @@ describe('making a route from photos', () => {
     expect(earlierWords(JUNIPER_HOUSE, water, null)).toEqual([])
   })
 
+  it('notices directions that count doors and say nothing about how they look', () => {
+    const counts = ['Go down the hall to the third door on the right.', 'Take the 2nd door', 'First bedroom door on the left', 'It is in the second room']
+    const fine = ['Go through this door', 'The second door on the right is the brown one.', 'Take the first door past the closet', 'Go to the first floor room', 'Take the next door']
+    expect(counts.filter((words) => !countsDoors(words))).toEqual([])
+    expect(fine.filter(countsDoors)).toEqual([])
+  })
+
   it('knows what each photo is used for', () => {
     const uses = photoUses(JUNIPER_HOUSE)
     expect(uses.get('front')).toEqual(['Front door'])
@@ -49,6 +56,14 @@ describe('what is left to do', () => {
   it('lets a pin on a plan be enough, for a home mapped without photos', () => {
     const home = aHome({ photos: [aPhoto('plan')], floors: [{ id: 'f', name: 'Main', photoId: 'plan' }], places: [aPlace({ id: 'w', kind: 'water', pin: { floorId: 'f', x: 0.5, y: 0.5 } })] })
     expect(checkHome(home, new Set()).needed).toEqual([])
+  })
+
+  it('suggests pins only while a floor plan has none: other places can be outside, or on another floor', () => {
+    const plan = { photos: [aPhoto('p'), aPhoto('plan')], frontPhotoId: 'p', contactPhone: '555 0100', floors: [{ id: 'f', name: 'Main', photoId: 'plan' }] }
+    const places = [aPlace({ id: 'w', kind: 'water', ...READY }), aPlace({ id: 'g', kind: 'gas', ...READY }), aPlace({ id: 'e', kind: 'electrical', ...READY })]
+    expect(checkHome(aHome({ ...plan, places }), new Set()).better.map(({ text }) => text)).toEqual(['Drop a pin for each place on the floor plan.'])
+    const pinned = [{ ...places[0]!, pin: { floorId: 'f', x: 0.5, y: 0.5 } }, ...places.slice(1)]
+    expect(checkHome(aHome({ ...plan, places: pinned }), new Set()).better).toEqual([])
   })
 
   it('asks for shutoffs before anything else, until each is mapped or not there', () => {
