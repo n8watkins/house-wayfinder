@@ -92,7 +92,7 @@ export function SignInForm({ next }: { next: string }) {
       ) : (
         <div className="field">
           <label htmlFor="email">Email</label>
-          <p className="hint">We email you a 6-digit code. There is no password.</p>
+          <p className="hint">For invited managers. We email you a 6-digit code, and there is no password.</p>
           <input
             id="email"
             ref={emailBox}

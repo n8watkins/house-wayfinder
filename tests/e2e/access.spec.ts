@@ -35,7 +35,9 @@ test('one manager can’t see, change or share another’s home', async ({ manag
     ['PUT', `${base}/places/${randomUUID()}`, PLACE],
     ['PUT', `${base}/floors/${floors[0]!.id}`, { name: 'x', photoId: photos[0]!.id }],
     ['GET', `${base}/photos/${photos[0]!.id}/full.jpg`],
-    ['POST', `${base}/links`, { label: '', days: 7, includeAlarm: true }],
+    ['POST', `${base}/links`, { id: randomUUID(), label: '', days: 7, includeAlarm: true }],
+    // Asking for a link that exists by its id doesn't give it away.
+    ['POST', `${base}/links`, { id: link.id, label: '', days: 7, includeAlarm: true }],
     ['DELETE', `${base}/links/${link.id}`],
     ['GET', `/homes/${home}`],
     ['GET', `/homes/${home}/preview`],
@@ -115,6 +117,35 @@ test('only five codes an hour go to one address', async ({ baseURL }) => {
   const statuses: number[] = []
   for (let i = 0; i < 6; i++) statuses.push((await visitor.api.post('/api/sign-in/code', { data: { email } })).status())
   expect(statuses).toEqual([200, 200, 200, 200, 200, 429])
+})
+
+test('a stranger somewhere else can’t keep a manager from signing in', async ({ baseURL }) => {
+  const [stranger, manager] = [await another(baseURL!), await another(baseURL!)]
+  const email = managerEmail(57)
+  const ask = async (who: Manager) => (await who.api.post('/api/sign-in/code', { data: { email } })).status()
+  for (let i = 0; i < 8; i++) await ask(stranger)
+  expect(await ask(stranger)).toBe(429)
+  const before = codesFor(email).length
+  expect(await ask(manager)).toBe(200)
+  await newestCode(email, before)
+
+  const guess = () => stranger.api.post('/api/sign-in', { data: { email, code: '000000' } })
+  let refused = await guess()
+  for (let i = 0; i < 15; i++) refused = await guess()
+  expect(refused.status()).toBe(429)
+  expect(await refused.text()).toContain('Try again in an hour')
+  await signIn(manager, email)
+  expect((await manager.api.get('/homes')).status()).toBe(200)
+})
+
+test('signing in leaves no trace of the browser, and no address anyone typed', async ({ baseURL }) => {
+  const [visitor, typed] = [await another(baseURL!), 'typed-by-someone@example.com']
+  await signIn(visitor, managerEmail(58))
+  await visitor.call('POST', '/api/sign-in/code', { email: typed })
+  const sessions = withDatabase((db) => db.prepare('SELECT ipAddress, userAgent FROM session').all()) as { ipAddress: string | null; userAgent: string | null }[]
+  expect(sessions.length).toBeGreaterThan(0)
+  for (const { ipAddress, userAgent } of sessions) expect([ipAddress || null, userAgent]).toEqual([null, null])
+  expect(JSON.stringify(withDatabase((db) => db.prepare('SELECT * FROM verification').all()))).not.toContain('example.com')
 })
 
 test('signing out ends the session itself, not only the cookie', async ({ baseURL }) => {
