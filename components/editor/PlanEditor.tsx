@@ -10,7 +10,7 @@ import { rotatePhoto } from '@/lib/client/image'
 import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
 import type { Floor } from '@/lib/model'
 import { Choice } from './Choice'
-import { useEditor } from './context'
+import { Go, useEditor } from './context'
 import { PhotoTray } from './PhotoTray'
 import { Picture } from './Picture'
 
@@ -127,7 +127,7 @@ export function PlanEditor({ start }: { start: string | null }) {
             {places.map(
               (other) =>
                 other.pin?.floorId === floor.id && (
-                  <Flag key={other.id} photo={photo} at={other.pin} kind={other.kind} faint={other.id !== placeId} />
+                  <Flag key={other.id} photo={photo} at={other.pin} kind={other.kind} chosen={other.id === placeId} />
                 )
             )}
           </Markable>
@@ -183,6 +183,14 @@ export function PlanEditor({ start }: { start: string | null }) {
           <button type="button" className={floor ? 'button' : 'button primary'} onClick={() => setAdding(true)}>
             {floor ? 'Add another floor' : 'Add a floor'}
           </button>
+        </div>
+      )}
+      {/* Always in view once there is a pin: the button for the next one is at the top, and this may have been the last. */}
+      {home.floors.length > 0 && (
+        <div className={places.some((other) => other.pin) ? 'finish stays' : 'finish'}>
+          <Go to={{ view: 'overview' }} className="button">
+            Done
+          </Go>
         </div>
       )}
       {adding && (

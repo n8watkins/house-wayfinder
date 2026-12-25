@@ -24,17 +24,21 @@ export function ringShape(image: Size, at: Point) {
   }
 }
 
-/** A utility marking flag planted on a floor plan. It leans away from the edges. */
+/**
+ * A utility marking flag planted on a floor plan. It leans away from the edges.
+ * It can stand over the next room, so the spot has the same ring as on a photo.
+ */
 export function flagShape(image: Size, at: Point) {
   const u = Math.max(image.width, image.height) / 100
   const [x, y] = [at.x * image.width, at.y * image.height]
   const [w, h] = [11 * u, 8.4 * u]
   const left = x + 13 * u > image.width
-  const down = y - 14 * u < 0
+  const down = y - 15.5 * u < 0
   const flagX = left ? x - w : x
-  const flagY = down ? y + 5 * u : y - 13 * u
+  const flagY = down ? y + 6.5 * u : y - 14.5 * u
   const scale = (6.4 * u) / 24
   return {
+    ring: { r: round(4.6 * u), edge: round(2 * u), line: round(1.1 * u) },
     pole: { x: round(x), y1: round(y), y2: round(down ? flagY + h : flagY), line: round(0.7 * u) },
     flag: { x: round(flagX), y: round(flagY), width: round(w), height: round(h), line: round(0.45 * u) },
     icon: `translate(${round(flagX + (w - 24 * scale) / 2)} ${round(flagY + (h - 24 * scale) / 2)}) scale(${Math.round(scale * 1000) / 1000})`,

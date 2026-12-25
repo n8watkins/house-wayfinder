@@ -212,7 +212,7 @@ ${(notes.length > 0 || there.length > 0) && html`<div class="part"><h2>What to d
 ${notes.length > 0 && html`<ul class="notes">${notes.map((line) => html`<li>${line}</li>`)}</ul>`}
 ${there.length > 0 && html`<div class="there">${there.map((line) => html`<p>${line}</p>`)}</div>`}</div>`}
 ${plan && html`<div class="part plan" id="${key}-plan"><h2>Can’t find it? Floor plan: ${plan.floor}</h2>
-<p class="count">The white dot is the exact spot.</p>
+<p class="count">It is inside the circle.</p>
 ${photoBox(plan.photo, photos, `Floor plan, ${plan.floor}, with ${label} marked`, planted(plan.photo, plan.at, kind))}</div>`}
 ${callButton(view)}
 <a class="button" href="#home">All places</a>
@@ -240,6 +240,6 @@ function ring(photo: Photo, mark: Point): Html {
 }
 
 function planted(photo: Photo, at: Point, kind: Kind): Html {
-  const { pole, flag, icon, dot } = flagShape(photo, at)
-  return html`<line class="pole" x1="${pole.x}" y1="${pole.y1}" x2="${pole.x}" y2="${pole.y2}" stroke-width="${pole.line}"/><rect class="flag" x="${flag.x}" y="${flag.y}" width="${flag.width}" height="${flag.height}" stroke-width="${flag.line}"/><path class="flag-icon" fill-rule="evenodd" transform="${icon}" d="${ICONS[kind]}"/><circle class="dot" cx="${dot.cx}" cy="${dot.cy}" r="${dot.r}" stroke-width="${dot.line}"/>`
+  const { ring, pole, flag, icon, dot } = flagShape(photo, at)
+  return html`<circle class="ring-edge" cx="${dot.cx}" cy="${dot.cy}" r="${ring.r}" stroke-width="${ring.edge}"/><circle class="ring" cx="${dot.cx}" cy="${dot.cy}" r="${ring.r}" stroke-width="${ring.line}"/><line class="pole" x1="${pole.x}" y1="${pole.y1}" x2="${pole.x}" y2="${pole.y2}" stroke-width="${pole.line}"/><rect class="flag" x="${flag.x}" y="${flag.y}" width="${flag.width}" height="${flag.height}" stroke-width="${flag.line}"/><path class="flag-icon" fill-rule="evenodd" transform="${icon}" d="${ICONS[kind]}"/><circle class="dot" cx="${dot.cx}" cy="${dot.cy}" r="${dot.r}" stroke-width="${dot.line}"/>`
 }
