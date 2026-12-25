@@ -143,6 +143,8 @@ describe('small parts', () => {
 
   it('knows a phone number when it sees one', () => {
     for (const good of ['(505) 555-0148', '+44 20 7946 0958', '505.555.0148 ext 12', '5550148']) expect(isPhone(good), good).toBe(true)
+    // As the contacts app copies them: wrapped in invisible characters, or with a dash that doesn't break.
+    for (const copied of ['\u202a(505) 555-0148\u202c', '(505) 555\u20110148', '505\u2013555\u20130148']) expect(isPhone(cleanLine(copied))).toBe(true)
     for (const bad of ['', '911', 'call Dana', '555-01', '4821#']) expect(isPhone(bad), bad).toBe(false)
   })
 

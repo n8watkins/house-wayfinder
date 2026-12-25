@@ -30,7 +30,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'phone' },
-    { name: 'desktop', testMatch: /pages\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    { name: 'desktop', grep: /pages\.spec|@desktop/, use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: {
     command: 'node scripts/e2e-server.mjs',

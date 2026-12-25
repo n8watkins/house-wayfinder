@@ -29,9 +29,9 @@ async function openPlace(page: Page, manager: Manager, home: string, kind = 'wat
   return id
 }
 
-test('maps a home from one walk, and the link leads there', async ({ page, context, browser }) => {
+test('maps a home from one walk, and the link leads there', { tag: '@desktop' }, async ({ page, context, browser }, { project }) => {
   // Sign in with a code.
-  const email = managerEmail(55)
+  const email = managerEmail(project.name === 'desktop' ? 56 : 55)
   await page.goto('/homes')
   await expect(page).toHaveURL(/\/sign-in/)
   await page.getByLabel('Email').fill(email)
@@ -125,6 +125,7 @@ test('a code is refused where it is typed, and never reaches the server', async 
   await expect(notes).toHaveAttribute('aria-invalid', 'true')
   await expect(page.locator('.bar [role=status]')).toHaveText('Not saved')
   expect(sent.join()).not.toContain('4821')
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain('4821')
   expect(stored()).toBe('Beeps for 30 seconds.')
 
   // Going on would lose it without a word.
@@ -135,6 +136,20 @@ test('a code is refused where it is typed, and never reaches the server', async 
   await notes.fill('Beeps for 30 seconds. Ask Dana for the code.')
   await expect(page.getByText('This looks like a code')).toHaveCount(0)
   await expect.poll(stored).toBe('Beeps for 30 seconds. Ask Dana for the code.')
+})
+
+test('a quick word takes the place of text that was refused', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+  await openPlace(page, manager, home)
+  await page.getByRole('button', { name: 'Add a step without a photo' }).click()
+  const step = page.getByLabel('Directions for step 2')
+  await step.fill('4821')
+  await expect(page.getByText('This looks like a code: “4821”.')).toBeVisible()
+  await page.getByRole('button', { name: 'Open this door' }).click()
+  await expect(step).toHaveValue('Open this door')
+  await expect(page.getByText('This looks like a code')).toHaveCount(0)
+  await saved(page)
+  expect((await manager.read(home)).places[0]!.steps[0]!.text).toBe('Open this door')
 })
 
 test.describe('without signal', () => {
@@ -216,6 +231,19 @@ test.describe('without signal', () => {
     await page.goto(`/homes/${home}?place=${id}`)
     await expect(page.getByRole('button', { name: 'Photo not here yet' })).toBeVisible()
     await expect(page.getByText('If you added this photo on another phone, open this home there while it has signal.')).toBeVisible()
+  })
+
+  test('the other version of a place brings its photos with it', async ({ signedIn: page, manager }) => {
+    const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+    const id = await openPlace(page, manager, home)
+    const { id: _, ...theirs } = (await manager.read(home)).places[0]!
+    const steps = [{ id: 'a', text: 'Go in', photoId: await manager.photo(home, 'hall'), mark: null }]
+    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...theirs, steps, where: 'Theirs' })
+    await page.getByLabel('Where is it, in one line?').fill('Mine')
+    await page.getByRole('button', { name: 'Use the other version' }).click()
+    await expect(page.getByLabel('Where is it, in one line?')).toHaveValue('Theirs')
+    await expect.poll(() => page.locator('.steps .markable img').evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(page.getByText('Photo not here yet')).toHaveCount(0)
   })
 
   test('a place changed on two devices waits for a choice', async ({ signedIn: page, manager }) => {
@@ -312,6 +340,16 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
   await page.getByRole('dialog').getByLabel('Add photos').setInputFiles(walk('plan-lower'))
   await expect(page.getByRole('button', { name: /^Plan of Basement/ })).toBeVisible()
   await expect(page.getByText('Gas shutoff has its pin on Main floor.')).toBeVisible()
+  await uploaded(page)
+
+  // Without gas in this home nobody sees that pin, so it doesn't keep the plan from being turned.
+  await openPlace(page, manager, home, 'gas')
+  await page.getByLabel('This home has no gas').check()
+  await saved(page)
+  await page.goto(`/homes/${home}?plan=`)
+  await expect(page.getByText('To turn the picture, remove its pins first.')).toBeAttached()
+  await page.getByRole('button', { name: 'Remove pin' }).click()
+  await expect(page.getByRole('button', { name: 'Turn it sideways' })).toBeVisible()
 })
 
 test('links are made, seen and turned off in one place', async ({ signedIn: page, manager }) => {
@@ -331,6 +369,44 @@ test('links are made, seen and turned off in one place', async ({ signedIn: page
   await page.getByRole('button', { name: 'Turn it off' }).click()
   await expect(page.getByText('Links that have ended (1)')).toBeVisible()
   expect((await page.request.get(url)).status()).toBe(410)
+})
+
+test('photos added to a finished route go in before the place itself', async ({ signedIn: page, manager }) => {
+  const home = await manager.exampleHome()
+  await openPlace(page, manager, home)
+  const last = page.locator('.steps textarea').last()
+  const [arrival, count] = [await last.inputValue(), await page.locator('.steps textarea').count()]
+  await page.getByRole('button', { name: 'Add more photos' }).click()
+  const tray = page.getByRole('dialog')
+  await expect(tray.getByText('These go in just before the last photo, the one of the water shutoff.')).toBeVisible()
+  await tray.getByRole('button', { name: /^Photo 1 of/ }).click()
+  await tray.getByRole('button', { name: 'Use 1 photo' }).click()
+  await expect(page.locator('.steps textarea')).toHaveCount(count + 1)
+  await expect(last).toHaveValue(arrival)
+  await expect(page.locator('.steps > li').nth(count)).toBeFocused() // the new one, after the front door and the others
+})
+
+test('photos without a date stay in the order they were chosen', async ({ signedIn: page, manager }) => {
+  const home = await manager.home()
+  await page.goto(`/homes/${home}`)
+  const names = ['front', 'hall', 'stairs', 'utility', 'valve', 'lower-hall']
+  // The first ones take longest to arrive.
+  let late = names.length
+  await page.route('**/api/homes/*/photos/**', async (route) => {
+    if (route.request().method() === 'PUT') await new Promise((done) => setTimeout(done, 150 * late--))
+    await route.continue()
+  })
+  const files = names.map((name) => ({ name: `${name}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(examplePhoto(name)) }))
+  await page.getByLabel('Choose the photos from your walk').setInputFiles(files)
+  await expect(page.getByText('6 photos so far.')).toBeVisible()
+  await uploaded(page)
+  const order = async () => {
+    await page.getByRole('button', { name: 'See or delete them' }).click()
+    return page.locator('.photos li').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.photo))
+  }
+  const chosen = await order()
+  await page.reload()
+  expect(await order()).toEqual(chosen)
 })
 
 test('steps can be moved, taken out and put back', async ({ signedIn: page, manager }) => {
@@ -378,7 +454,11 @@ test('the list of photos to delete offers only that', async ({ signedIn: page, m
 test('the preview says whether the alarm is on it', async ({ signedIn: page, manager }) => {
   const home = await manager.exampleHome()
   await page.goto(`/homes/${home}/preview`)
-  await expect(page.locator('body')).toContainText('alarm')
+  await expect(page.getByText('The alarm is left out, as on most links.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Security alarm keypad' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Show it' }).click()
+  await expect(page.getByText('This is a link that includes the alarm.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Security alarm keypad' })).toBeVisible()
 })
 
 test('a home can be deleted, after saying what that takes with it', async ({ signedIn: page, manager }) => {
@@ -406,6 +486,30 @@ test('an alarm somebody names themselves stays off links too', async ({ signedIn
   await saved(page)
   const { url } = await manager.link(home)
   expect(await (await page.request.get(url!)).text()).not.toContain('Coat closet')
+
+  // Or when it gets that name later.
+  const other = await manager.home('Other house', [{ kind: 'other', label: 'Closet' }])
+  await openPlace(page, manager, other, 'other')
+  await page.getByText('Rename, change or delete this place').click()
+  await page.getByLabel('Name on the map').fill('Alarm box')
+  await page.getByRole('button', { name: 'Keep it off links' }).click()
+  await expect(page.getByText('This place stays off every link unless you choose to include it.')).toBeVisible()
+  await saved(page)
+  expect((await manager.read(other)).places[0]!.kind).toBe('alarm')
+})
+
+test('a second gas shutoff comes with its warnings', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'gas', label: 'Gas shutoff' }])
+  await page.goto(`/homes/${home}`)
+  await page.getByText('Add a place').click()
+  await page.getByLabel('Something else').fill('Gas shutoff, guest house')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await place(page, 'Gas shutoff, guest house').click()
+  await page.getByLabel('Where is it, in one line?').fill('Behind the guest house')
+  await saved(page)
+  await page.goto((await manager.link(home)).url!)
+  await page.locator('#home').getByRole('link', { name: 'Gas shutoff, guest house' }).click()
+  await expect(page.locator('.route:target .safety')).toContainText('If you smell gas or hear hissing, leave now.')
 })
 
 test('a form keeps what it can’t send, and says why', async ({ signedIn: page }) => {

@@ -12,6 +12,8 @@ type Signal =
   | 'none'
   /** Connections open, and then nothing arrives: one bar in a basement. */
   | 'stuck'
+  /** The first part of every answer arrives, and then nothing. */
+  | 'half'
   /** A Wi-Fi sign-in page answers everything, as hotels and airports do. */
   | 'portal'
 
@@ -46,7 +48,13 @@ export async function startNetwork(server: string): Promise<Network> {
     const { host: _, ...headers } = incoming.headers
     const onward = request(`${server}${incoming.url}`, { method: incoming.method, headers }, (reply) => {
       outgoing.writeHead(reply.statusCode ?? 502, reply.headers)
-      reply.pipe(outgoing)
+      if (signal !== 'half') return void reply.pipe(outgoing)
+      const parts: Buffer[] = []
+      reply.on('data', (part: Buffer) => parts.push(part))
+      reply.on('end', () => {
+        const whole = Buffer.concat(parts)
+        outgoing.write(whole.subarray(0, whole.length / 2))
+      })
     })
     onward.on('error', () => outgoing.destroy())
     incoming.pipe(onward)

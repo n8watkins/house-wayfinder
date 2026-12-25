@@ -85,6 +85,18 @@ test.describe('with bad signal', () => {
     expect(Date.now() - started).toBeLessThan(5000)
   })
 
+  test('shows the shutoffs while the rest of the page is still on its way', async ({ page, manager, network }) => {
+    // Not the first map on this phone, so the service worker is in between.
+    await page.goto(network.url + path((await manager.link(await manager.home())).url!))
+    await expect(page.locator('#status')).toContainText(SAVED)
+    const { url } = await manager.link(await manager.exampleHome())
+    network.set('half')
+    await page.goto(network.url + path(url!), { waitUntil: 'commit' })
+    await expect(page.locator('#home .sign')).toHaveCount(3)
+    await expect(page.locator('#home .sign.water')).toBeVisible()
+    expect(await page.evaluate(() => document.readyState)).toBe('loading')
+  })
+
   test('one lost request does not keep a map from being saved', async ({ page, manager, network }) => {
     const map = path((await manager.link(await manager.exampleHome())).url!)
     // The page opens, and then both things it needs besides the photos fail once.
@@ -196,6 +208,24 @@ test.describe('with bad signal', () => {
     await manager.call('DELETE', `/api/homes/${home}/links/${link.id}`)
     await page.clock.runFor(61_000)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
+  })
+
+  test('a link that runs out in the middle of a visit stays on screen for an hour', async ({ page, manager }) => {
+    await page.clock.install()
+    const link = await manager.link(await manager.exampleHome(), { days: 1 })
+    const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    withDatabase((db) => db.prepare('UPDATE links SET expires_at = ? WHERE id = ?').run(Date.now() + 5 * 60_000, link.id))
+    await page.goto(link.url!)
+    await expect(page.locator('#status')).toContainText(SAVED)
+    withDatabase((db) => db.prepare('UPDATE links SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, link.id))
+
+    await page.clock.fastForward(10 * 60_000)
+    await look()
+    await page.clock.runFor(1000)
+    await expect(page.getByRole('heading', { level: 1, name: 'Emergency shutoffs' })).toBeVisible()
+    await page.clock.fastForward(60 * 60_000)
+    await look()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
   })
 
