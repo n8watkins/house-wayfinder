@@ -138,6 +138,39 @@ test.describe('with bad signal', () => {
     await expectPhotosDrawn(page, 'water')
   })
 
+  test('a place says when its photos have come, so nobody walks in without them', async ({ page, manager }) => {
+    await page.clock.install()
+    const { url } = await manager.link(await manager.exampleHome())
+    let letGo = () => {}
+    const held = new Promise<void>((done) => (letGo = done))
+    let count = 0
+    await page.route('**/p/**', async (route) => {
+      if (++count > 2) await held
+      await route.continue()
+    })
+    await page.goto(url!)
+    const status = page.locator('#status')
+    await expect(status).toHaveText(/^Saving photos: \d+ of \d+\. You can tap a place now\.$/)
+    await page.getByRole('link', { name: /Water shutoff/ }).click()
+    // Five steps and a floor plan.
+    await expect(status).toHaveText(/^Getting the photos for this: \d of 6\. Wait for them before you go\.$/)
+    await expect(status).toBeInViewport()
+    letGo()
+    await expect(status).toHaveText('Saved. You can go now, even with no signal.')
+    await expect(status).toBeInViewport()
+    await expectPhotosDrawn(page, 'water')
+    // It has said so, and then gets out of the way.
+    await page.clock.runFor(9000)
+    await expect(status).toBeHidden()
+
+    // Once everything is on the phone, the list says so and the places have nothing to add.
+    await page.goBack()
+    await expect(status).toContainText(SAVED)
+    await page.getByRole('link', { name: /Electrical panel/ }).click()
+    await expectPhotosDrawn(page, 'electrical')
+    await expect(status).toBeHidden()
+  })
+
   test('photos that failed are asked for again in the order of the way', async ({ page, manager }) => {
     const { url } = await manager.link(await manager.exampleHome())
     const asked: string[] = []

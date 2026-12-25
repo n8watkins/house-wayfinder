@@ -56,18 +56,18 @@ span.where, span.warn { display: block; }
 .row b { font-size: 1.25rem; font-weight: 700; margin-bottom: .125rem; }
 .status { min-height: 2.75rem; padding: .625rem 0; font-size: 1rem; }
 .status button { font: inherit; font-weight: 700; padding: .5rem 0; border: 0; background: none; color: inherit; text-decoration: underline; }
-/* The map changed while somebody may be following the old one: this stays in view wherever they are. */
-.status.changed { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; padding: .75rem 1rem; background: #000; color: #fff; font-size: 1.125rem; font-weight: 700; }
+/* The map changed while somebody may be following the old one, or a place's photos are still on their way: this stays in view. */
+.status:is(.changed, .here) { position: fixed; right: 0; bottom: 0; left: 0; z-index: 3; padding: .75rem 1rem; background: #000; color: #fff; font-size: 1.125rem; font-weight: 700; }
 .status.changed button { display: block; min-height: 3rem; }
-.status.changed ~ * { margin-bottom: 7rem; }
+.status:is(.changed, .here) ~ * { margin-bottom: 7rem; }
 
 /* One place: the same sign, then the way there. */
 .route { display: none; }
 .route:target { display: block; }
 .route:has(:target) { display: block; }
-main:has(.route:target, .route :target) :is(.home, .status:not(.changed, .old)) { display: none; }
+main:has(.route:target, .route :target) :is(.home, .status:not(.changed, .old, .here)) { display: none; }
 /* For browsers without :has, the script says so. */
-.at-place .home, .at-place .status:not(.changed):not(.old) { display: none; }
+.at-place .home, .at-place .status:not(.changed):not(.old):not(.here) { display: none; }
 .bar {
   position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
   margin: 0 -1rem; padding: 0 1rem; background: #fff; border-bottom: 2px solid #000;
