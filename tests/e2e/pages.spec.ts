@@ -2,9 +2,29 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, test } from './support'
 
-/** Every screen, at phone and desktop size: nothing sticks out, and it works for people who don't use it by eye or by finger. */
+/** Words that are cut in two at the end of a line, like "Previ" and "ew". */
+const cutWords = () => {
+  const cut: string[] = []
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (texts.nextNode()) {
+    const text = texts.currentNode as Text
+    const around = text.parentElement!
+    if (!around.checkVisibility() || around.closest('.unseen, .url')) continue
+    for (const { 0: word, index } of text.data.matchAll(/[\p{L}\d’']+/gu)) {
+      const range = document.createRange()
+      range.setStart(text, index)
+      range.setEnd(text, index + word.length)
+      const lines = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)))
+      if (lines.size > 1) cut.push(`${word} in ${around.outerHTML.slice(0, 120)}`)
+    }
+  }
+  return cut
+}
+
+/** Every screen, at phone and desktop size: nothing sticks out or is cut in two, and it works for people who don't use it by eye or by finger. */
 async function check(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(await page.evaluate(cutWords)).toEqual([])
   const { width, content, over } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth
     return {
