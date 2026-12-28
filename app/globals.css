@@ -73,8 +73,10 @@ section > * + *, form > * + *, .stage > * + *, .guide > * + *, details > * + * {
 .primary, .danger { background: #000; color: #fff; }
 .primary:hover, .danger:hover { background: #333; }
 .button:disabled, .button:has(:disabled) { border-color: #767676; color: #595959; background: #ececec; cursor: default; }
-.text { min-height: 2.75rem; padding: 0.25rem 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 0.15em; }
-p .text { display: inline-block; min-height: 0; padding: 0.625rem 0; }
+.text { min-width: 2.75rem; min-height: 2.75rem; padding: 0.25rem 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 0.15em; }
+p .text { display: inline-block; min-width: 0; min-height: 0; padding: 0.625rem 0; }
+/* Easier to hit, without moving the lines apart. */
+main p a { padding: 0.625rem 0; }
 /* The real file input covers its label, so a tap, a drop and the keyboard all reach it. */
 .button input[type='file'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .button:has(input:focus-visible) { outline: 3px solid #000; outline-offset: 3px; }
@@ -189,8 +191,10 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .finish .button { width: 100%; }
 /* It stays in view once there is a route. Before that it would cover the button that starts one. */
 .finish.stays { position: sticky; bottom: 0; z-index: 4; margin: 1.25rem -1rem 0; padding: 0.75rem 1rem; background: #fff; border-top: 2px solid #000; }
-/* Very large type on a phone: the words of a step go below its picture. */
+/* Very large type on a phone: the way back gets its own line, and the words of a step go below its picture. */
 @media (max-width: 19em) {
+  .bar { flex-wrap: wrap; gap: 0 1rem; }
+  .bar > a { flex: 1 0 100%; }
   .step { grid-template-columns: minmax(0, 1fr); }
   .step > .thumb ~ .words, .step.front > p { grid-column: 1; }
 }
@@ -253,7 +257,7 @@ summary { min-height: 2.75rem; padding: 0.5rem 0; font-weight: 700; cursor: poin
 .hero::after { content: ''; position: absolute; inset: 0.5rem; border: 3px solid currentColor; border-radius: 1.125rem; pointer-events: none; }
 .hero-words > * + * { margin-top: 1.25rem; }
 .hero .icon { width: 3.5rem; height: 3.5rem; margin-left: -0.375rem; }
-.hero h1 { font-size: clamp(2.125rem, 1.1rem + 4.2vw, 4.25rem); line-height: 1.02; letter-spacing: -0.015em; max-width: 15em; }
+.hero h1 { font-size: min(clamp(2.125rem, 1.1rem + 4.2vw, 4.25rem), 13vw); line-height: 1.02; letter-spacing: -0.015em; max-width: 15em; }
 .hero-words p { max-width: 34rem; font-size: 1.1875rem; line-height: 1.4; }
 .hero .button { border-color: #fff; color: #000; }
 .strip { display: grid; grid-auto-flow: column; grid-auto-columns: 74%; gap: 1rem; margin: 2rem -0.5rem 0; padding: 0 0.5rem 0.5rem; overflow-x: auto; scroll-snap-type: x proximity; }

@@ -61,7 +61,7 @@ export function StillHere({ homes }: { homes: { id: string; name: string }[] }) 
         <b>{name}.</b>{' '}
         {photos > 0 && (stalled ? `${count} still on this device, waiting for signal. ` : `Uploading ${count}. Keep this page open. `)}
         {refused && `A photo was not added. ${refused} `}
-        {changes > 0 && 'Some changes are only on this device. Open this home to save them.'}
+        {changes > 0 && 'Some changes may be only on this device. Open this home to make sure they are saved.'}
       </p>
     )
   })

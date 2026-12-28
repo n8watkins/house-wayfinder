@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, use, useSyncExternalStore, type ComponentProps } from 'react'
+import { createContext, use, useSyncExternalStore, type ComponentProps, type MouseEvent } from 'react'
 import type { HomeState, HomeStore } from '@/lib/client/home-store'
 import type { Target } from '@/lib/readiness'
 
@@ -38,6 +38,9 @@ export function readAddress(query: URLSearchParams): Target {
   return { view: query.has('share') ? 'share' : 'overview' }
 }
 
+/** Whether a click asks for a new tab or window, which is the browser's business. */
+export const isForNewTab = (event: MouseEvent): boolean => event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+
 /** A link within the editor. It never asks the server for anything, so a weak signal can't hold it up. */
 export function Go({ to, onClick, ...link }: { to: Target } & Omit<ComponentProps<'a'>, 'href'>) {
   const { home, go } = useEditor()
@@ -46,7 +49,7 @@ export function Go({ to, onClick, ...link }: { to: Target } & Omit<ComponentProp
       href={addressOf(home.id, to)}
       onClick={(event) => {
         onClick?.(event)
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        if (isForNewTab(event)) return
         event.preventDefault()
         go(to)
       }}

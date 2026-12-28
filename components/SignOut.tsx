@@ -27,7 +27,7 @@ export function SignOut({ homes }: { homes: { id: string; name: string }[] }) {
     setState({
       warning:
         names.length > 0
-          ? `Some changes or photos are only on this device. To save them, open ${names.join(' and ')} while you have signal.`
+          ? `Some changes or photos may be only on this device. To make sure they are saved, open ${names.join(' and ')} while you have signal.`
           : 'Some changes on this device are for a home that was deleted, or that another manager added.',
     })
   }

@@ -163,7 +163,44 @@ test('a code is refused where it is typed, and never reaches the server', async 
   await door.fill('Side door')
   await page.getByRole('link', { name: 'All homes' }).click()
   await expect(page).toHaveURL(/\/homes$/)
+  // It was saved on the way out, so the list doesn't say otherwise.
   expect((await manager.read(home)).frontText).toBe('Side door')
+  await expect(page.getByText('only on this device')).toHaveCount(0)
+})
+
+test('the phone’s Back button does not throw away a refused line without a word', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+  await page.goto(`/homes/${home}`)
+  await place(page, 'Water shutoff').click()
+  const where = page.getByLabel('Where is it, in one line?')
+  await where.fill('Garage, back wall. Code 1450')
+  await page.goBack() // before the message has appeared
+  await expect(where).toHaveValue('Garage, back wall. Code 1450')
+  await expect(where).toBeFocused()
+  await expect(page.getByText('This looks like a code: “1450”. It was not saved.')).toBeVisible()
+  // Somebody who has read it can leave, and what could be saved was.
+  await page.goBack()
+  await expect(place(page, 'Water shutoff')).toContainText('No photos from the front door yet')
+  await place(page, 'Water shutoff').click()
+  await expect(where).toHaveValue('Garage, back wall.')
+})
+
+test('a laptop next to the phone shows what the phone did once somebody turns to it', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+  await page.goto(`/homes/${home}`)
+  await expect(page.getByLabel('Choose the photos from your walk')).toBeEnabled()
+  await page.getByLabel('Which door is it?').fill('The green one ') // the space stays while they are typing
+  await saved(page)
+  await manager.photo(home, 'hall')
+  await manager.call('PATCH', `/api/homes/${home}`, { contactName: 'Dana', was: '' })
+  await page.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 31_000
+  })
+  await page.getByLabel('Which door is it?').press('End')
+  await expect(page.getByText('1 photo so far.')).toBeVisible()
+  await expect(page.getByLabel('Who should they call if they get stuck?')).toHaveValue('Dana')
+  await expect(page.getByLabel('Which door is it?')).toHaveValue('The green one ')
 })
 
 test('a quick word takes the place of text that was refused', async ({ signedIn: page, manager }) => {
@@ -215,7 +252,7 @@ test.describe('without signal', () => {
     await page.getByRole('link', { name: 'All homes' }).click()
     await expect(page.getByText('2 photos still on this device, waiting for signal.')).toBeVisible()
     await page.getByRole('button', { name: 'Sign out' }).click()
-    await expect(page.getByText('To save them, open Hilltop while you have signal.')).toBeVisible()
+    await expect(page.getByText('To make sure they are saved, open Hilltop while you have signal.')).toBeVisible()
 
     await page.unroute('**/api/homes/*/photos/**')
     await signalReturns(page)
@@ -285,8 +322,16 @@ test.describe('without signal', () => {
     await expect(page.getByText('Where it is. Yours: “Mine”. The other: “Theirs”.')).toBeVisible()
     expect((await manager.read(home)).places[0]!.where).toBe('Theirs')
 
-    // Until then nothing says it is saved, wherever the manager goes.
+    // Until then nothing says it is saved, wherever the manager goes. Preview leads back to the question.
     await expect(page.locator('.bar [role=status]')).toHaveText('Not saved')
+    const question = page.locator('main [role=alert]', { hasText: 'two versions' })
+    for (let press = 0; press < 2; press++) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      await expect(question).not.toBeInViewport()
+      await page.getByRole('button', { name: 'Preview' }).click()
+      await expect(question).toBeInViewport({ ratio: 1 })
+      await expect(question).toBeFocused()
+    }
     await page.goto(`/homes/${home}?share=`)
     await page.getByRole('button', { name: 'Make link' }).click()
     await expect(page.getByText('Some changes are not saved, so a link would not show them.')).toBeVisible()
@@ -294,6 +339,21 @@ test.describe('without signal', () => {
     await page.locator('.notice').getByRole('link', { name: 'Water shutoff' }).click()
     await page.getByRole('button', { name: 'Keep mine' }).click()
     await expect.poll(async () => (await manager.read(home)).places[0]!.where).toBe('Mine')
+  })
+
+  test('so does a line about the home itself', async ({ signedIn: page, manager }) => {
+    const home = await manager.home('Test house')
+    await page.goto(`/homes/${home}`)
+    const door = page.getByLabel('Which door is it?')
+    await expect(door).toBeEditable()
+    // Typed on the phone, while this page has been open for a while.
+    await manager.call('PATCH', `/api/homes/${home}`, { frontText: 'Green side door, left of the garage', was: '' })
+    await door.fill('Front door. Ring first.')
+    await expect(page.getByText('Front door. Yours: “Front door. Ring first.”. The other: “Green side door, left of the garage”.')).toBeVisible()
+    expect((await manager.read(home)).frontText).toBe('Green side door, left of the garage')
+    await page.getByRole('button', { name: 'Use the other version' }).click()
+    await expect(door).toHaveValue('Green side door, left of the garage')
+    await saved(page)
   })
 })
 
@@ -409,7 +469,7 @@ test.describe('while a picture is being made ready, which takes a slow phone sec
   test('a plan keeps its new name, and is not turned under a new pin', async ({ signedIn: page, manager }) => {
     const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
     const photoId = await manager.photo(home, 'plan-main')
-    await manager.call('PUT', `/api/homes/${home}/floors/${crypto.randomUUID()}`, { name: 'Main floor', photoId })
+    await manager.call('PUT', `/api/homes/${home}/floors/${crypto.randomUUID()}`, { name: 'Main floor', photoId, was: null })
     await page.goto(`/homes/${home}?plan=`)
     const ready = await slowDown(page)
     await page.getByRole('button', { name: 'Turn it sideways' }).click()

@@ -1,12 +1,12 @@
 'use client'
 
 import { useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { OnRefused } from '@/components/Field'
 import { floorKey, HomeStore, placeKey, type HomeState } from '@/lib/client/home-store'
 import type { Property, ShareLink } from '@/lib/model'
 import { photosOnTheWay, type Target } from '@/lib/readiness'
-import { aboutHome, addressOf, EditorContext, Go, readAddress, useEditor } from './context'
+import { aboutHome, addressOf, EditorContext, Go, isForNewTab, readAddress, useEditor } from './context'
 import { Overview } from './Overview'
 import { PlaceEditor } from './PlaceEditor'
 import { PlaceList } from './PlaceList'
@@ -45,6 +45,7 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
   const editor = useMemo(() => ({ store, go }), [store, go])
 
   useEffect(() => store.start(), [store])
+  useHoldingBack(address)
   useEffect(() => {
     // Going back should land where you were; going somewhere new starts at its heading.
     if (!moved.current) return
@@ -78,14 +79,49 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
   )
 }
 
-/** Text that was refused is only in its box: going on would lose it without a word, so go back to it instead. */
+/** Text that was refused is in its box and nowhere else. */
+const refusedBox = () => document.querySelector<HTMLTextAreaElement>('main [aria-invalid="true"]')
+
+/** Going on would lose it without a word, so go back to it instead. */
 function isHeldBack(): boolean {
-  const box = document.querySelector<HTMLElement>('main [aria-invalid="true"]')
-  if (!box) return false
-  box.closest('details')?.setAttribute('open', '')
-  box.focus({ preventScroll: true })
-  box.scrollIntoView({ block: 'center' })
-  return true
+  const box = refusedBox()
+  if (box) pointAt(box, 'center')
+  return box !== null
+}
+
+function pointAt(element: HTMLElement, block: ScrollLogicalPosition): void {
+  element.closest('details')?.setAttribute('open', '')
+  element.focus({ preventScroll: true })
+  element.scrollIntoView({ block })
+}
+
+/** The same for the browser's own ways out: Back, Forward, reloading and closing. */
+function useHoldingBack(address: string): void {
+  const here = useRef(address)
+  useEffect(() => {
+    here.current = address
+  }, [address])
+  useEffect(() => {
+    let told: string | undefined
+    // It has already gone back when we hear of it. The same text stops somebody only once, so nobody gets stuck here.
+    const onBack = (event: PopStateEvent) => {
+      const text = refusedBox()?.value
+      if (text === undefined || text === told) return
+      told = text
+      event.stopImmediatePropagation()
+      window.history.pushState(null, '', here.current)
+      isHeldBack()
+    }
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (refusedBox()) event.preventDefault()
+    }
+    window.addEventListener('popstate', onBack, { capture: true })
+    window.addEventListener('beforeunload', onLeave)
+    return () => {
+      window.removeEventListener('popstate', onBack, { capture: true })
+      window.removeEventListener('beforeunload', onLeave)
+    }
+  }, [])
 }
 
 function CurrentView({ view }: { view: Target }) {
@@ -110,7 +146,8 @@ function CurrentView({ view }: { view: Target }) {
 
 function TopBar({ view, isHoldingText }: { view: Target; isHoldingText: boolean }) {
   const { home, store, save, waiting, photoNews } = useEditor()
-  const [blocked, setBlocked] = useState(false)
+  /** How often "Preview" was pressed while something wasn't saved. */
+  const [blocked, setBlocked] = useState(0)
   const onTheWay = photosOnTheWay(home, waiting)
 
   const preview = async () => {
@@ -118,15 +155,29 @@ function TopBar({ view, isHoldingText }: { view: Target; isHoldingText: boolean 
     await store.flush()
     const now = store.getState()
     const isSaved = now.save === 'saved' && photosOnTheWay(now.home, now.waiting) === 0
-    setBlocked(!isSaved)
     if (isSaved) window.location.assign(`/homes/${home.id}/preview`)
+    else setBlocked((times) => times + 1)
+  }
+  useEffect(() => {
+    // It may be a question further up. One on another page is named below the bar.
+    const inTheWay = document.querySelector<HTMLElement>('main .unsettled')
+    if (blocked > 0 && inTheWay) pointAt(inTheWay, 'start')
+  }, [blocked])
+
+  /** Waits for a save that is on its way, or the list of homes would call it unsaved. */
+  const leave = async (event: MouseEvent) => {
+    if (isForNewTab(event)) return
+    event.preventDefault()
+    if (isHeldBack()) return
+    await Promise.race([store.flush(), new Promise((resolve) => setTimeout(resolve, 3_000))])
+    window.location.assign('/homes')
   }
 
   return (
     <header className="top">
       <div className="bar">
         {view.view === 'overview' ? (
-          <a href="/homes" onClick={(event) => isHeldBack() && event.preventDefault()}>
+          <a href="/homes" onClick={(event) => void leave(event)}>
             ← All homes
           </a>
         ) : (
@@ -143,12 +194,12 @@ function TopBar({ view, isHoldingText }: { view: Target; isHoldingText: boolean 
           changes and photos are still on this device.
         </p>
       )}
-      {blocked && save === 'waiting' && (
+      {blocked > 0 && save === 'waiting' && (
         <p className="notice" role="alert">
           The preview needs signal, because it shows what has been saved. Your changes are kept on this device.
         </p>
       )}
-      {blocked && save === 'saved' && onTheWay > 0 && (
+      {blocked > 0 && save === 'saved' && onTheWay > 0 && (
         <p className="notice" role="alert">
           Wait for {onTheWay === 1 ? '1 photo' : `${onTheWay} photos`} to finish uploading. The preview shows what has been saved.
         </p>

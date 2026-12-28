@@ -16,14 +16,14 @@ export function Choice({ about, what }: ChoiceProps) {
   if (!problem) return null
   if (!problem.clashes) {
     return (
-      <p className="error" role="alert">
+      <p className="error unsettled" role="alert" tabIndex={-1}>
         {problem.message}
       </p>
     )
   }
   const wasDeleted = problem.clashes.length === 0
   return (
-    <div className="confirm" role="alert">
+    <div className="confirm unsettled" role="alert" tabIndex={-1}>
       <p>
         {what} was {wasDeleted ? 'deleted' : 'changed'} somewhere else{wasDeleted ? '' : ', so there are two versions'}. Your changes are kept on this
         device until you choose.
