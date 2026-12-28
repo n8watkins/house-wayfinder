@@ -346,7 +346,7 @@ test.describe('with bad signal', () => {
     await page.clock.runFor(1000)
     await expect(page.getByRole('heading', { level: 1, name: 'Emergency shutoffs' })).toBeVisible()
     await page.clock.fastForward(60 * 60_000)
-    await look()
+    await look().catch(() => {}) // the page may load again before it can answer
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
   })
 
