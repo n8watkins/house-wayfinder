@@ -253,16 +253,62 @@ test.describe('with bad signal', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('No signal, and this map is not saved on this phone')
   })
 
-  test('a page that stayed open notices when its link is turned off', async ({ page, manager }) => {
-    await page.clock.install()
+  const NOT_SAVED = 'Not saved on this phone. Keep this page open'
+  /** What a private tab, the browser inside another app, or strict settings leave out. */
+  const phones: [string, string, () => void][] = [
+    ['that saves it', SAVED, () => {}],
+    ['without service workers', NOT_SAVED, () => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')],
+    ['without storage', NOT_SAVED, () => Object.defineProperty(window, 'caches', { value: undefined })],
+    [
+      'that refuses to save it',
+      NOT_SAVED,
+      () => void (ServiceWorkerContainer.prototype.register = () => Promise.reject(new DOMException('Not allowed', 'SecurityError'))),
+    ],
+  ]
+  for (const [kind, status, limit] of phones) {
+    test(`a page left open on a phone ${kind} hears that the map changed, and that its link was turned off`, async ({ page, manager }) => {
+      await page.clock.install()
+      await page.addInitScript(limit)
+      const home = await manager.exampleHome()
+      const link = await manager.link(home)
+      await page.goto(link.url!)
+      await expect(page.locator('#status')).toContainText(status)
+      if (status === NOT_SAVED) expect(await page.evaluate(() => window.caches?.keys() ?? [])).toEqual([])
+
+      const { id, ...place } = (await manager.read(home)).places.find(({ kind }) => kind === 'water')!
+      await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...place, where: 'Moved: now in the garage' })
+      await page.clock.runFor(61_000)
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))) // somebody comes back to it
+      await expect(page.locator('#status')).toContainText('This map has changed since')
+      await page.getByRole('button', { name: 'Show the new one' }).click()
+      await expect(page.locator('#home .sign.water')).toContainText('Moved: now in the garage')
+
+      // It also asks while it is on screen all the time.
+      await expect(page.locator('#status')).toContainText(status)
+      await manager.call('DELETE', `/api/homes/${home}/links/${link.id}`)
+      await page.clock.runFor(4 * 60_000) // no further, or the request would have run out of time before it left
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
+    })
+  }
+
+  test('photos that were saved without their page go when the link ends too', async ({ page, manager }) => {
     const home = await manager.exampleHome()
-    const link = await manager.link(home)
-    await page.goto(link.url!)
+    await page.goto((await manager.link(home)).url!)
     await expect(page.locator('#status')).toContainText(SAVED)
-    await manager.call('DELETE', `/api/homes/${home}/links/${link.id}`)
-    await page.clock.runFor(61_000)
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
+    await page.evaluate(async () => {
+      const cache = await caches.open((await caches.keys())[0]!)
+      await cache.delete('/s/_saved/page')
+      for (const request of await cache.keys()) {
+        const photo = (await cache.match(request))!
+        const headers = new Headers(photo.headers)
+        if (!headers.has('X-Wayfinder-Offline-Until')) throw new Error('nobody would know when this photo has to go')
+        headers.set('X-Wayfinder-Offline-Until', '1000')
+        await cache.put(request, new Response(await photo.blob(), { headers }))
+      }
+    })
+    await page.goto((await manager.link(home)).url!)
+    await expect(page.locator('#status')).toContainText(SAVED)
+    await expect.poll(() => page.evaluate(async () => (await caches.keys()).length)).toBe(1)
   })
 
   test('a link that runs out in the middle of a visit stays on screen for an hour', async ({ page, manager }) => {

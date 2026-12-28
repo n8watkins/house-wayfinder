@@ -553,7 +553,7 @@ test('links are made, seen and turned off in one place', async ({ signedIn: page
 
   await expect(page.locator('.links')).toContainText('Shows where the alarm is.')
   await page.getByRole('button', { name: 'Turn this link off' }).click()
-  await expect(page.getByText('It stops working at once on any phone that has signal.')).toBeVisible()
+  await expect(page.getByText('It stops working within minutes on any phone that has signal.')).toBeVisible()
   await page.getByRole('button', { name: 'Turn it off' }).click()
   await expect(page.getByText('Links that have ended (1)')).toBeVisible()
   expect((await page.request.get(url)).status()).toBe(410)

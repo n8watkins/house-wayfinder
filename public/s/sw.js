@@ -79,12 +79,14 @@ function quickest(saved, network) {
   return Promise.race([network.then((got) => (got.ours ? got.response : saved), () => saved), slow])
 }
 
-/* A saved map ends when its link does, even on a phone that never comes back online. */
+/* A saved map ends when its link does, even on a phone that never comes back
+   online. If its page was never saved, the photos know that day too. */
 async function sweep() {
   for (const name of await caches.keys()) {
     if (!name.startsWith(PREFIX)) continue
-    const page = await (await caches.open(name)).match(PAGE, { ignoreVary: true })
-    if (page && !isCurrent(page)) await caches.delete(name)
+    const cache = await caches.open(name)
+    const saved = (await cache.match(PAGE, { ignoreVary: true })) || (await cache.matchAll())[0]
+    if (saved && !isCurrent(saved)) await caches.delete(name)
   }
 }
 

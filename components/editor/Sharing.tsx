@@ -326,7 +326,7 @@ function TurnOff({ link, onDone }: { link: ShareLink; onDone: () => void }) {
   return (
     <Confirm
       label="Turn this link off"
-      question={`It stops working at once on any phone that has signal. A phone that already saved it, and stays without signal, can still show its copy until ${shortDate(until)} at the latest.`}
+      question={`It stops working within minutes on any phone that has signal. A phone that already saved it, and stays without signal, can still show its copy until ${shortDate(until)} at the latest.`}
       yes="Turn it off"
       no="Keep it"
       onYes={async () => {
