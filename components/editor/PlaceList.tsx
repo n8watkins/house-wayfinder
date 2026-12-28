@@ -14,7 +14,7 @@ export function PlaceList({ current }: { current?: string }) {
   return (
     <ul className="places-list">
       {home.places.map((place) => {
-        const status = placeStatus(place)
+        const status = placeStatus(place, home)
         return (
           <li key={place.id}>
             <Go to={{ view: 'place', id: place.id }} className={status.state} aria-current={place.id === current ? 'page' : undefined}>
@@ -62,6 +62,7 @@ export function AddPlace() {
       </div>
       <form
         className="inline"
+        data-unadded={label.trim() === '' ? undefined : ''}
         onSubmit={(event) => {
           event.preventDefault()
           if (label.trim() === '') return
@@ -71,7 +72,7 @@ export function AddPlace() {
       >
         <Field
           label="Something else"
-          hint="A second one of something? Say which: Gas shutoff, guest house."
+          hint={label.trim() === '' ? 'A second one of something? Say which: Gas shutoff, guest house.' : 'Press Add to put it on the list.'}
           value={label}
           onChange={setLabel}
           maxLength={TEXT_LIMITS.label}

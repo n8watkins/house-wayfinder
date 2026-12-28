@@ -7,6 +7,7 @@ import { floorKey, HomeStore, placeKey, type HomeState } from '@/lib/client/home
 import type { Property, ShareLink } from '@/lib/model'
 import { photosOnTheWay, type Target } from '@/lib/readiness'
 import { aboutHome, addressOf, EditorContext, Go, isForNewTab, readAddress, useEditor } from './context'
+import { isHeldBack, pointAt, unsentBox } from './holding'
 import { Overview } from './Overview'
 import { PlaceEditor } from './PlaceEditor'
 import { PlaceList } from './PlaceList'
@@ -79,23 +80,7 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
   )
 }
 
-/** Text that was refused is in its box and nowhere else. */
-const refusedBox = () => document.querySelector<HTMLTextAreaElement>('main [aria-invalid="true"]')
-
-/** Going on would lose it without a word, so go back to it instead. */
-function isHeldBack(): boolean {
-  const box = refusedBox()
-  if (box) pointAt(box, 'center')
-  return box !== null
-}
-
-function pointAt(element: HTMLElement, block: ScrollLogicalPosition): void {
-  element.closest('details')?.setAttribute('open', '')
-  element.focus({ preventScroll: true })
-  element.scrollIntoView({ block })
-}
-
-/** The same for the browser's own ways out: Back, Forward, reloading and closing. */
+/** Holds back at text that isn't saved for the browser's own ways out too: Back, Forward, reloading and closing. */
 function useHoldingBack(address: string): void {
   const here = useRef(address)
   useEffect(() => {
@@ -105,15 +90,14 @@ function useHoldingBack(address: string): void {
     let told: string | undefined
     // It has already gone back when we hear of it. The same text stops somebody only once, so nobody gets stuck here.
     const onBack = (event: PopStateEvent) => {
-      const text = refusedBox()?.value
-      if (text === undefined || text === told) return
+      const text = unsentBox()?.value
+      if (text === undefined || text === told || !isHeldBack()) return
       told = text
       event.stopImmediatePropagation()
       window.history.pushState(null, '', here.current)
-      isHeldBack()
     }
     const onLeave = (event: BeforeUnloadEvent) => {
-      if (refusedBox()) event.preventDefault()
+      if (unsentBox()) event.preventDefault()
     }
     window.addEventListener('popstate', onBack, { capture: true })
     window.addEventListener('beforeunload', onLeave)

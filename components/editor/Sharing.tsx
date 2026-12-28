@@ -6,7 +6,7 @@ import { Field } from '@/components/Field'
 import { LocalTime, shortDate, useInBrowser } from '@/components/LocalTime'
 import { QrCode } from '@/components/QrCode'
 import { DEFAULT_LINK_DAYS, LINK_DAYS, MAX_ALARM_LINK_DAYS, offlineUntil, TEXT_LIMITS, type LinkDays } from '@/lib/limits'
-import { isMapped, type Place, type ShareLink } from '@/lib/model'
+import { isMapped, type Property, type ShareLink } from '@/lib/model'
 import { checkHome, type Check } from '@/lib/readiness'
 import { tellingLines } from '@/lib/share/view'
 import { Go, useEditor } from './context'
@@ -21,7 +21,7 @@ export function Sharing() {
   const working = useRef<HTMLHeadingElement>(null)
   const [now] = useState(() => Date.now())
   const { needed, better, shutoffsReady } = checkHome(home, waiting)
-  const hasAlarm = home.places.some(isMappedAlarm)
+  const hasAlarm = mappedAlarms(home).length > 0
   const isOver = (link: ShareLink) => link.revokedAt !== null || link.expiresAt <= now
   const active = links.filter((link) => !isOver(link) && link.id !== made)
   const over = links.filter(isOver)
@@ -144,7 +144,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
   const [days, setDays] = useState<LinkDays>(DEFAULT_LINK_DAYS)
   const [includeAlarm, setIncludeAlarm] = useState(false)
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false })
-  const alarms = home.places.filter(isMappedAlarm)
+  const alarms = mappedAlarms(home)
   const telling = tellingLines(home, { includeAlarm })
   /** The link that was asked for last. Asking for the same one again, because the answer got lost, doesn't make another. */
   const asked = useRef({ for: '', id: '' })
@@ -246,7 +246,7 @@ function MakeLink({ onMade }: { onMade: (id: string) => void }) {
   )
 }
 
-const isMappedAlarm = (place: Place) => place.kind === 'alarm' && isMapped(place)
+const mappedAlarms = (home: Property) => home.places.filter((place) => place.kind === 'alarm' && isMapped(place, home))
 
 function LinkFacts({ link }: { link: ShareLink }) {
   const isOff = link.revokedAt !== null

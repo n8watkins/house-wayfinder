@@ -19,7 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ home
   try {
     const property = await getHome(env.DB, { managerId: session.userId, homeId: home })
     const includeAlarm = new URL(request.url).searchParams.get('alarm') === '1'
-    const hasAlarm = property.places.some((place) => place.kind === 'alarm' && isMapped(place))
+    const hasAlarm = property.places.some((place) => place.kind === 'alarm' && isMapped(place, property))
     const page = await renderSharePage(buildShareView(property, { includeAlarm }), {
       mode: 'preview',
       photos: `/api/homes/${home}/photos/`,

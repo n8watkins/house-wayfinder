@@ -203,6 +203,98 @@ test('a laptop next to the phone shows what the phone did once somebody turns to
   await expect(page.getByLabel('Which door is it?')).toHaveValue('The green one ')
 })
 
+/** Another device changed something, and enough time went by for this page to look again. */
+const looksAgain = (page: Page) =>
+  page.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 31_000
+  })
+
+test('a refused line stays when another device changes it, and an unfinished number never brings an old one back', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+  await page.goto(`/homes/${home}`)
+  const phone = page.getByLabel('Their phone number')
+  await expect(phone).toHaveValue('(505) 555-0148')
+  await manager.call('PATCH', `/api/homes/${home}`, { contactPhone: '(505) 555-0199', was: '(505) 555-0148' })
+  await looksAgain(page)
+  await phone.click() // which also makes the page look for news
+  await expect(phone).toHaveValue('(505) 555-0199')
+  await phone.fill('(505)')
+  await expect(page.getByText('Finish the phone number')).toBeVisible()
+  await page.waitForTimeout(1200) // longer than it waits before saving
+  expect((await manager.read(home)).contactPhone).toBe('(505) 555-0199')
+  await phone.fill('(505) 555-0123')
+  await saved(page)
+
+  const door = page.getByLabel('Which door is it?')
+  await door.fill('The green one. The tag says 48213')
+  await expect(page.getByText('This looks like a code')).toBeVisible()
+  await expect.poll(async () => (await manager.read(home)).frontText).toBe('The green one.')
+  await manager.call('PATCH', `/api/homes/${home}`, { frontText: 'The side door', was: 'The green one.' })
+  await looksAgain(page)
+  await door.press('End')
+  await expect(page.getByText('Somewhere else this was changed to “The side door”.')).toBeVisible()
+  await expect(door).toHaveValue('The green one. The tag says 48213')
+  await expect(page.locator('.bar [role=status]')).toHaveText('Not saved')
+})
+
+test('nothing in a box is dropped by going to another part of the same page', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'gas', label: 'Gas shutoff' }])
+  const photoId = await manager.photo(home, 'plan-main')
+  for (const name of ['Main floor', 'Basement']) await manager.call('PUT', `/api/homes/${home}/floors/${crypto.randomUUID()}`, { name, photoId, was: null })
+
+  await page.goto(`/homes/${home}?plan=`)
+  const name = page.getByLabel('Which floor is this?')
+  await name.fill('Upper floor, code 1450')
+  await expect(page.getByText('This looks like a code')).toBeVisible()
+  await page.getByRole('group', { name: 'Floor', exact: true }).getByRole('button', { name: 'Basement' }).click()
+  await expect(name).toBeFocused()
+  await expect(name).toHaveValue('Upper floor, code 1450')
+  await page.getByRole('group', { name: 'Common names' }).getByRole('button', { name: 'Garage' }).click()
+  await expect(name).toHaveValue('Garage')
+  await saved(page)
+
+  await openPlace(page, manager, home, 'gas')
+  const where = page.getByLabel('Where is it, in one line?')
+  await where.fill('Behind the shed 1450, bring a wrench')
+  await expect(page.getByText('This looks like a code')).toBeVisible()
+  await page.getByLabel('This home has no gas').click()
+  await expect(where).toHaveValue('Behind the shed 1450, bring a wrench')
+  await expect(where).toBeFocused()
+  await where.fill('Behind the shed')
+  await saved(page)
+
+  // A name that isn't on the list yet stops them once.
+  await page.goto(`/homes/${home}`)
+  await page.getByText('Add a place', { exact: true }).click()
+  const more = page.getByLabel('Something else')
+  await more.fill('Pool pump')
+  await page.getByRole('link', { name: 'Check and share' }).click()
+  await expect(more).toBeFocused()
+  await expect(page.getByText('Press Add to put it on the list.')).toBeVisible()
+  await page.getByRole('link', { name: 'Check and share' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check and share' })).toBeVisible()
+})
+
+test.describe('a clash', () => {
+  test.use({ expectErrors: true }) // the browser reports the refused save itself
+
+  test('a step that came back with the other version is not put back twice', async ({ signedIn: page, manager }) => {
+    const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
+    const { id, ...water } = (await manager.read(home)).places[0]!
+    const steps = ['Go in', 'Turn left', 'Go downstairs'].map((text) => ({ id: crypto.randomUUID(), text, photoId: null, mark: null }))
+    const { rev } = await manager.call<{ rev: number }>('PUT', `/api/homes/${home}/places/${id}`, { ...water, steps })
+    await openPlace(page, manager, home)
+    await page.waitForLoadState('networkidle') // it has looked for news, and won't again for a while
+    const theirs = steps.map((step, i) => (i === 1 ? { ...step, text: 'Turn left at the blue sofa' } : step))
+    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...water, steps: theirs, rev })
+    await page.getByRole('button', { name: 'Remove step 3' }).click()
+    await page.getByRole('button', { name: 'Use the other version' }).click()
+    await expect(page.getByLabel('Directions for step 3')).toHaveValue('Turn left at the blue sofa')
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  })
+})
+
 test('a quick word takes the place of text that was refused', async ({ signedIn: page, manager }) => {
   const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }])
   await openPlace(page, manager, home)

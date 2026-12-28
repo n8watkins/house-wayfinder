@@ -23,7 +23,7 @@ export function Overview() {
   const { shutoffsReady } = checkHome(home, waiting)
   const front = home.photos.find(({ id }) => id === home.frontPhotoId)
   const count = home.photos.length
-  const todo = home.places.filter((place) => ['empty', 'started'].includes(placeStatus(place).state)).length
+  const todo = home.places.filter((place) => ['empty', 'started'].includes(placeStatus(place, home).state)).length
 
   return (
     <>

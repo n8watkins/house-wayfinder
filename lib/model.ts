@@ -75,7 +75,16 @@ export interface ShareLink {
 /** Where every route starts when the manager wrote nothing. */
 export const DEFAULT_FRONT_TEXT = 'Start at the front door.'
 
-/** Whether a share page can send someone to this place. */
-export function isMapped(place: Pick<Place, 'absent' | 'where' | 'steps' | 'pin'>): boolean {
-  return !place.absent && (place.where !== '' || place.steps.length > 0 || place.pin !== null)
+/** The plan a place has its pin on. None if that plan was removed, or its picture has not arrived. */
+export function planOf({ pin }: Pick<Place, 'pin'>, { floors, photos }: Pick<Property, 'floors' | 'photos'>): { floor: Floor; photo: Photo } | null {
+  const floor = pin && floors.find(({ id }) => id === pin.floorId)
+  const photo = floor && photos.find(({ id }) => id === floor.photoId)
+  return floor && photo ? { floor, photo } : null
+}
+
+/** Whether a share page can send someone to this place, with what has arrived so far. */
+export function isMapped(place: Place, home: Pick<Property, 'floors' | 'photos'>): boolean {
+  if (place.absent) return false
+  const leads = ({ text, photoId }: Step) => text.trim() !== '' || home.photos.some(({ id }) => id === photoId)
+  return place.where.trim() !== '' || place.steps.some(leads) || planOf(place, home) !== null
 }

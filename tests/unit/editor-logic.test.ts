@@ -5,6 +5,7 @@ import { Saver, type Outcome } from '@/lib/client/saver'
 import { safeNext } from '@/lib/next-address'
 import { checkHome, nextPlace, placeStatus } from '@/lib/readiness'
 import { countsDoors, earlierWords, photoUses, stepsFromPhotos } from '@/lib/routes'
+import { buildShareView } from '@/lib/share/view'
 import { cleanLine, cleanLines, isPhone } from '@/lib/text'
 import { aHome, aPhoto, aPlace, aStep } from '../support/home'
 import { examplePhoto, withCameraDetails } from '../support/photos'
@@ -81,11 +82,29 @@ describe('what is left to do', () => {
     expect(shutoffsReady).toBe(false)
   })
 
+  it('names every photo that has not arrived, and calls no shutoff ready without its own', () => {
+    const places = [aPlace({ id: 'w', kind: 'water', ...READY }), aPlace({ id: 'g', kind: 'gas', absent: true }), aPlace({ id: 'e', kind: 'electrical', ...READY })]
+    const full = aHome({ contactPhone: '555 0100', photos: ['p', 'front', 'plan'].map(aPhoto), frontPhotoId: 'front', floors: [{ id: 'f', name: 'Main', photoId: 'plan' }], places: places.map((place) => ({ ...place, pin: { floorId: 'f', x: 0, y: 0 } })) })
+    const left = (...missing: string[]) => checkHome({ ...full, photos: full.photos.filter(({ id }) => !missing.includes(id)) }, new Set())
+    expect(left()).toEqual({ needed: [], better: [], shutoffsReady: true })
+    expect(left('front').better.map(({ text }) => text)).toEqual([expect.stringMatching(/^The photo of the front door is not here yet/)])
+    expect(left('plan').better[0]!.text).toMatch(/^Plan of Main: its picture is not here yet/)
+    expect(left('p')).toMatchObject({ shutoffsReady: false, better: [{ text: expect.stringMatching(/^w: a photo is not here yet/) }, {}] })
+  })
+
+  it('takes a lone space, a pin on a plan that is gone, or photos that never came for nothing', () => {
+    for (const place of [{ where: ' ' }, { pin: { floorId: 'gone', x: 0.5, y: 0.5 } }, { steps: [aStep('never')] }]) {
+      const home = aHome({ places: [aPlace({ id: 'w', kind: 'water', ...place })] })
+      expect(checkHome(home, new Set()).needed.map(({ text }) => text), JSON.stringify(place)).toEqual(['Map at least one place.'])
+      expect(buildShareView(home, { includeAlarm: false }).shutoffs[0]!.state).toBe('missing')
+    }
+  })
+
   it('goes round to the next place that needs work', () => {
-    const home = aHome({ places: [aPlace({ id: 'a', kind: 'water' }), aPlace({ id: 'b', kind: 'gas', absent: true }), aPlace({ id: 'c', kind: 'electrical', ...READY })] })
+    const home = aHome({ photos: [aPhoto('p')], places: [aPlace({ id: 'a', kind: 'water' }), aPlace({ id: 'b', kind: 'gas', absent: true }), aPlace({ id: 'c', kind: 'electrical', ...READY })] })
     expect(nextPlace(home, 'c')?.id).toBe('a')
     expect(nextPlace(home, 'a')).toBeNull()
-    expect(placeStatus(home.places[1]!).state).toBe('absent')
+    expect(placeStatus(home.places[1]!, home).state).toBe('absent')
   })
 })
 

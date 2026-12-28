@@ -201,6 +201,18 @@ describe('an unsaved change', () => {
     expect(await saved()).toMatchObject({ where: 'Left wall' })
   })
 
+  it('from before a sign-out goes along with the next one', async () => {
+    const store = await open()
+    signIn(null)
+    store.changePlace(water(store).id, { where: 'Left wall' })
+    await store.flush()
+    signIn('manager') // in another window
+    store.changeHome({ contactName: 'Dana' })
+    await store.flush()
+    await vi.waitFor(async () => expect(await saved()).toMatchObject({ where: 'Left wall' }))
+    expect(store.getState().save).toBe('saved')
+  })
+
   it('goes with the home it belongs to', async () => {
     const store = await open()
     signal.state = 'none'
@@ -295,6 +307,38 @@ describe('two devices', () => {
       expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
       expect(await plans()).toEqual(keep === 'mine' ? [{ id, name: 'Basement', photoId: upright }] : [])
       expect(store.getState().home.floors).toHaveLength(keep === 'mine' ? 1 : 0)
+    })
+
+    it('see that the pins went with a plan, also when one of them keeps the plan', async () => {
+      const pin = { floorId: id, x: 0.25, y: 0.75 }
+      await changedElsewhere({ pin })
+      const store = await open()
+      await elsewhere('DELETE', `/api/homes/${home.id}/floors/${id}`)
+      store.changeFloor(id, { name: 'Basement' })
+      await store.flush()
+      store.settle(floorKey(id), 'mine')
+      await store.flush()
+      expect(water(store).pin).toBeNull()
+      store.changePlace(water(store).id, { pin })
+      await store.flush()
+      expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
+      expect(await saved()).toMatchObject({ pin })
+    })
+
+    it('take a pin off a plan that was turned in the meantime, and say so', async () => {
+      const store = await open()
+      await planElsewhere({ name: 'Main floor', photoId: turned, was: { name: 'Main floor', photoId: upright } })
+      store.changePlace(water(store).id, { pin: { floorId: id, x: 0.9, y: 0.1 } })
+      await store.flush()
+      await wake(store)
+      await vi.waitFor(() => expect(store.getState().photoNews).toMatch(/turned on another device.*Water shutoff/))
+      await store.flush()
+      expect(await saved()).toMatchObject({ pin: null })
+      // One that is dropped on the turned picture stays.
+      store.changePlace(water(store).id, { pin: { floorId: id, x: 0.1, y: 0.1 } })
+      await wake(store)
+      await new Promise(setImmediate)
+      expect(await saved()).toMatchObject({ pin: { x: 0.1, y: 0.1 } })
     })
 
     it('do not mistake a lost answer for the other one', async () => {
@@ -456,6 +500,14 @@ describe('putting two versions together', () => {
     // Taking back a step that they went on writing is for a person to decide.
     expect(together([first, second], [first, { ...closet, text: 'Past the freezer' }, second], 'mine', sent).clashes).toEqual([
       { what: 'The way there', mine: '2 steps', theirs: '3 steps, and only there: “Past the freezer”' },
+    ])
+  })
+
+  it('shows the part of a long text that differs', () => {
+    const notes = 'Turn the red lever until it sits across the pipe. It is stiff, so use both hands and lean on it.'
+    const [mine, theirs] = [`${notes} Then call Dana.`, `${notes} Never touch the blue valve.`]
+    expect(merge([{ ...base, notes }], { ...base, notes: mine }, { ...base, notes: theirs }, 'mine').clashes).toEqual([
+      { what: 'What to do there', mine: '“…hands and lean on it. Then call Dana.”', theirs: '“…hands and lean on it. Never touch the blue valve.”' },
     ])
   })
 

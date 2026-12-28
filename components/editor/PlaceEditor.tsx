@@ -12,6 +12,7 @@ import { nextPlace } from '@/lib/readiness'
 import { linesThere } from '@/lib/safety'
 import { Choice } from './Choice'
 import { Go, useEditor } from './context'
+import { isHeldBack } from './holding'
 import { Steps } from './Steps'
 
 /** One place: where it is in a line, the way there, and what to do on arrival. */
@@ -60,7 +61,7 @@ export function PlaceEditor({ place }: { place: Place }) {
 
       {place.kind === 'gas' && (
         <label className="tick" inert={!inBrowser}>
-          <input type="checkbox" checked={place.absent} onChange={(event) => store.changePlace(place.id, { absent: event.target.checked })} />
+          <input type="checkbox" checked={place.absent} onChange={({ target }) => !isHeldBack() && store.changePlace(place.id, { absent: target.checked })} />
           This home has no gas
         </label>
       )}

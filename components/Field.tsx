@@ -48,12 +48,21 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, e
   const id = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   const inBrowser = useInBrowser()
+  /** What this box last said, and what was there before the edit: also what another device put there since. */
+  const own = useRef(value)
   const before = useRef(value)
+  useEffect(() => {
+    if (value !== own.current) before.current = own.current = value
+  }, [value])
   const [typing, setTyping] = useState(false)
   /** The text that can't be saved, and what was kept of it. */
   const [turnedDown, setTurnedDown] = useState<{ text: string; why: string; kept: string } | null>(null)
-  // Something else has filled the box since, such as a tap on a quick word.
-  const refused = turnedDown?.kept === value ? turnedDown : null
+  // The text is nowhere else, so a change by another device doesn't take it away. It is only told.
+  const isChanged = turnedDown !== null && turnedDown.kept.trim() !== value.trim()
+  const refused = turnedDown && {
+    ...turnedDown,
+    why: isChanged ? `${turnedDown.why} Somewhere else this was changed to ${value.trim() === '' ? 'nothing' : `“${value.trim()}”`}.` : turnedDown.why,
+  }
 
   const edit = (text: string) => {
     const unfinished = check?.(text) ?? null
@@ -61,6 +70,7 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, e
     const why = unfinished ?? (code && codeMessage(code.found))
     const kept = unfinished !== null ? before.current : code ? withoutCode(text, about ?? undefined) || earlier(code.found) : text
     setTurnedDown(why === null ? null : { text, why, kept })
+    own.current = kept
     onChange(kept)
   }
 
@@ -68,7 +78,7 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, e
   const earlier = (found: string) => (before.current.toLowerCase().includes(found.toLowerCase()) && !check?.('') ? '' : before.current)
 
   // A form with a refused box doesn't send: the browser points at the box and says why.
-  useEffect(() => box.current?.setCustomValidity(refused?.why ?? ''), [refused])
+  useEffect(() => box.current?.setCustomValidity(refused?.why ?? ''), [refused?.why])
 
   const shown = refused?.text ?? value
   const { maxLength = Infinity } = native
@@ -111,7 +121,7 @@ export function Field({ label, hideLabel, value, onChange, about, check, hint, e
         aria-invalid={refused !== null || undefined}
         aria-describedby={`${id}-hint ${id}-error`}
         onFocus={() => {
-          before.current = value
+          before.current = own.current = value
           setTyping(true)
         }}
         onBlur={() => setTyping(false)}

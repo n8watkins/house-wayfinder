@@ -103,7 +103,7 @@ class Device {
 
   change(what: string, typed: number): void {
     const { store, name } = this
-    const { places: [place], floors: [floor] } = store.getState().home
+    const { places: [place], floors: [floor, other] } = store.getState().home
     const words = `${name} ${typed}`
     if (what === 'Name of the home') store.changeHome({ name: words })
     else if (what === 'Who to call') store.changeHome({ contactName: words })
@@ -112,7 +112,7 @@ class Device {
     else if (what === 'Picture') store.changeFloor(floor!.id, { photoId: randomUUID() })
     else if (what === 'Where it is') store.changePlace(place!.id, { where: words })
     else if (what === 'What to do there') store.changePlace(place!.id, { notes: words })
-    else if (what === 'Pin') store.changePlace(place!.id, { pin: { floorId: floor!.id, x: typed / 1000, y: 0 } })
+    else if (what === 'Pin') store.changePlace(place!.id, { pin: { floorId: other!.id, x: typed / 1000, y: 0 } })
     else store.changePlace(place!.id, ({ steps }) => ({ steps: steps.map((step) => (`Step ${step.id}` === what ? { ...step, text: words } : step)) }))
   }
 }
@@ -164,6 +164,8 @@ beforeEach(async () => {
   id = home.id
   await elsewhere('PUT', `/api/homes/${id}/places/${home.places[0]!.id}`, { ...home.places[0], steps: [newStep(), newStep(), newStep()] })
   await elsewhere('PUT', `/api/homes/${id}/floors/${randomUUID()}`, { name: 'Main floor', photoId: randomUUID(), was: null })
+  // The pin goes on a plan that nobody turns: turning one takes its pins off, on purpose.
+  await elsewhere('PUT', `/api/homes/${id}/floors/ffffffff-ffff-4fff-bfff-ffffffffffff`, { name: 'Other floor', photoId: randomUUID(), was: null })
 })
 afterEach(() => void vi.unstubAllGlobals())
 

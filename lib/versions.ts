@@ -22,12 +22,26 @@ interface Part<T> {
   describe: (mine: T, theirs: T) => Omit<Difference, 'what'>
 }
 
-export const quote = (text: string): string =>
-  text === '' ? 'nothing' : `“${text.length > 80 ? `${text.slice(0, 80).trimEnd()}…` : text}”`
+const LETTERS_SHOWN = 80
+
+const quote = (text: string, from = 0): string => {
+  if (text === '') return 'nothing'
+  const rest = text.slice(from)
+  return `“${from > 0 ? '…' : ''}${rest.length > LETTERS_SHOWN ? `${rest.slice(0, LETTERS_SHOWN).trimEnd()}…` : rest}”`
+}
+
+/** Two versions of a text. Long ones begin a few words before the first difference, or both would look the same. */
+export function quoteBoth(mine: string, theirs: string): Omit<Difference, 'what'> {
+  let same = 0
+  while (same < mine.length && mine[same] === theirs[same]) same++
+  const isLong = Math.max(mine.length, theirs.length) > LETTERS_SHOWN && same > LETTERS_SHOWN / 2
+  const from = isLong ? mine.lastIndexOf(' ', same - 20) + 1 : 0
+  return { mine: quote(mine, from), theirs: quote(theirs, from) }
+}
 
 const inQuotes =
   <T>(say: (whole: T) => string) =>
-  (mine: T, theirs: T) => ({ mine: quote(say(mine)), theirs: quote(say(theirs)) })
+  (mine: T, theirs: T) => quoteBoth(say(mine), say(theirs))
 
 /** A place, but for its steps. */
 const PLACE_PARTS: Part<Content>[] = [

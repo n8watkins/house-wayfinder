@@ -11,6 +11,7 @@ import { COUNT_LIMITS, TEXT_LIMITS } from '@/lib/limits'
 import type { Floor, Place } from '@/lib/model'
 import { Choice } from './Choice'
 import { Go, useEditor } from './context'
+import { isHeldBack } from './holding'
 import { PhotoTray } from './PhotoTray'
 import { Picture } from './Picture'
 
@@ -37,10 +38,15 @@ export function PlanEditor({ start }: { start: string | null }) {
   const elsewhere = !pin && home.floors.find(({ id }) => id === place?.pin?.floorId)
   const next = places.find((other) => !other.pin && other.id !== placeId)
 
+  /** The name of this floor may be in its box only. */
+  const showFloor = (id: string): boolean => {
+    if (id !== floor?.id && isHeldBack()) return false
+    setFloorId(id)
+    return true
+  }
   const choosePlace = (id: string) => {
-    setPlaceId(id)
-    const on = places.find((other) => other.id === id)?.pin?.floorId
-    if (on) setFloorId(on)
+    const on = home.floors.find((known) => known.id === places.find((other) => other.id === id)?.pin?.floorId)
+    if (!on || showFloor(on.id)) setPlaceId(id)
   }
 
   /** The button that was pressed is gone, so the keyboard goes on from the plan. */
@@ -76,7 +82,7 @@ export function PlanEditor({ start }: { start: string | null }) {
       {home.floors.length > 0 && (
         <div className="tabs" role="group" aria-label="Floor">
           {home.floors.map((other) => (
-            <button type="button" key={other.id} aria-pressed={other.id === floor?.id} onClick={() => setFloorId(other.id)}>
+            <button type="button" key={other.id} aria-pressed={other.id === floor?.id} onClick={() => showFloor(other.id)}>
               {other.name}
             </button>
           ))}
@@ -178,7 +184,7 @@ export function PlanEditor({ start }: { start: string | null }) {
 
       {home.floors.length < COUNT_LIMITS.floorsPerProperty && (
         <div className="buttons">
-          <button type="button" className={floor ? 'button' : 'button primary'} onClick={() => setAdding(true)}>
+          <button type="button" className={floor ? 'button' : 'button primary'} onClick={() => !isHeldBack() && setAdding(true)}>
             {floor ? 'Add another floor' : 'Add a floor'}
           </button>
         </div>
@@ -212,6 +218,8 @@ function FloorDetails({ floor, canTurn }: { floor: Floor; canTurn: boolean }) {
   const pins = countPins(home.places)
 
   const rename = (name: string) => store.changeFloor(floor.id, { name })
+  /** Goes up with every quick name, which takes the place of whatever is in the box. */
+  const [named, setNamed] = useState(0)
 
   const rotate = async () => {
     setTurning('busy')
@@ -232,10 +240,10 @@ function FloorDetails({ floor, canTurn }: { floor: Floor; canTurn: boolean }) {
   return (
     <details open={pins === 0}>
       <summary>Name, turn or remove this plan</summary>
-      <Field label="Which floor is this?" value={floor.name} onChange={rename} check={notEmpty('It needs a name.')} maxLength={TEXT_LIMITS.floorName} />
+      <Field key={named} label="Which floor is this?" value={floor.name} onChange={rename} check={notEmpty('It needs a name.')} maxLength={TEXT_LIMITS.floorName} />
       <div className="phrases" role="group" aria-label="Common names">
         {FLOOR_NAMES.map((name) => (
-          <button type="button" key={name} aria-pressed={floor.name === name} onClick={() => rename(name)}>
+          <button type="button" key={name} aria-pressed={floor.name === name} onClick={() => { rename(name); setNamed(named + 1) }}>
             {name}
           </button>
         ))}

@@ -2,7 +2,7 @@ import type { Kind } from '../kinds'
 import type { LinkDays } from '../limits'
 import type { Floor, HomeDetail, HomeDetails, Photo, Place, Property, ShareLink } from '../model'
 import { cleanLine } from '../text'
-import { changedBy, isSameContent, isSameFloor, merge, mergeFloors, quote } from '../versions'
+import { changedBy, isSameContent, isSameFloor, merge, mergeFloors, quoteBoth } from '../versions'
 import { api, ApiError } from './api'
 import { Drafts, forgetDrafts, noteAdding, takeUnadded } from './drafts'
 import { preparePhoto, type PreparedPhoto } from './image'
@@ -67,6 +67,8 @@ export class HomeStore {
   #changes = 0
   /** The last time it read the home again. The next time waits for it, so a newer answer is never overtaken by an older one. */
   #reading: Promise<unknown> = Promise.resolve()
+  /** The pins that were dropped during this visit, by place, and the picture each was dropped on. */
+  readonly #dropped = new Map<string, { pin: NonNullable<Place['pin']>; picture: string | undefined }>()
   /** When it last asked what other devices did. */
   #lookedAt = 0
 
@@ -195,6 +197,7 @@ export class HomeStore {
     const ids = (...lists: { id: string }[][]) => new Set(lists.flat().map(({ id }) => id))
     for (const id of ids(latest.floors, home.floors)) this.#item(floorKey(id))!.meet(latest.floors.find((floor) => floor.id === id))
     for (const id of ids(latest.places, home.places)) this.#item(placeKey(id))!.meet(latest.places.find((place) => place.id === id))
+    this.#dropMisplacedPins()
   }
 
   photoUrl(id: string, size: 'small' | 'full'): string {
@@ -224,7 +227,27 @@ export class HomeStore {
    */
   changePlace(id: string, change: PlaceChange | ((now: Place) => PlaceChange)): void {
     const place = this.state.home.places.find((known) => known.id === id)
-    if (place) this.#item(placeKey(id))!.change({ ...place, ...(typeof change === 'function' ? change(place) : change) })
+    if (!place) return
+    const changes = typeof change === 'function' ? change(place) : change
+    if (changes.pin) this.#dropped.set(id, { pin: changes.pin, picture: this.#pictureOf(changes.pin.floorId) })
+    this.#item(placeKey(id))!.change({ ...place, ...changes })
+  }
+
+  #pictureOf(floorId: string): string | undefined {
+    return this.state.home.floors.find(({ id }) => id === floorId)?.photoId
+  }
+
+  /** Another device turned a plan that got a pin here in the meantime. That pin would now point somewhere else. */
+  #dropMisplacedPins(): void {
+    const misplaced = this.state.home.places.filter(({ id, pin }) => {
+      const mine = this.#dropped.get(id)
+      if (!pin || !mine?.picture || pin.floorId !== mine.pin.floorId || pin.x !== mine.pin.x || pin.y !== mine.pin.y) return false
+      return this.#pictureOf(pin.floorId) !== mine.picture && this.#pictureOf(pin.floorId) !== undefined
+    })
+    for (const { id } of misplaced) this.changePlace(id, { pin: null })
+    if (misplaced.length === 0) return
+    const names = misplaced.map(({ label }) => label).join(', ')
+    this.#set({ photoNews: `The floor plan was turned on another device, so a pin dropped here no longer fits. Drop it again: ${names}.` })
   }
 
   async deletePlace(id: string): Promise<void> {
@@ -246,9 +269,13 @@ export class HomeStore {
   async deleteFloor(id: string): Promise<void> {
     await this.flush() // the pins, so that the server knows which ones go
     await this.#delete(this.#item(floorKey(id))!, `${this.#base}/floors/${id}`)
+    this.#dropPins(id)
+  }
+
+  /** The server cleared the pins on a plan along with it, which moved the version of their places on. */
+  #dropPins(floorId: string): void {
     const { home } = this.state
-    // The server cleared these pins too, which moved their version on.
-    const places = home.places.map((place) => (place.pin?.floorId === id ? { ...place, pin: null, rev: place.rev + 1 } : place))
+    const places = home.places.map((place) => (place.pin?.floorId === floorId ? { ...place, pin: null, rev: place.rev + 1 } : place))
     this.#set({ home: { ...home, places } })
   }
 
@@ -269,6 +296,9 @@ export class HomeStore {
 
   /** Two versions of something: the person has chosen. */
   settle(key: string, keep: 'mine' | 'theirs'): void {
+    const [type, id] = key.split(':') as [string, string]
+    const wasDeleted = this.state.problems[key]?.clashes?.length === 0
+    if (type === 'floor' && wasDeleted) this.#dropPins(id)
     this.#items.get(key)?.settle(keep)
   }
 
@@ -325,7 +355,10 @@ export class HomeStore {
 
   #detailRules(detail: HomeDetail): Rules<string | null> {
     const isSame = (one: string | null, other: string | null) => (one && cleanLine(one)) === (other && cleanLine(other))
-    const say = (value: string | null, whose: string) => (detail === 'frontPhotoId' ? (value === null ? 'none' : whose) : quote(value ?? ''))
+    const describe = (mine: string | null, theirs: string | null) =>
+      detail === 'frontPhotoId'
+        ? { mine: mine === null ? 'none' : 'as on this device', theirs: theirs === null ? 'none' : 'another one' }
+        : quoteBoth(mine ?? '', theirs ?? '')
     return {
       read: () => this.state.home[detail],
       show: (value) => this.#set({ home: { ...this.state.home, [detail]: value } }),
@@ -338,7 +371,7 @@ export class HomeStore {
       // It is one thing: if both sides changed it, a person has to choose.
       merge: (known, mine, theirs, keep) => {
         const who = changedBy(known, mine, theirs, isSame)
-        const clash = { what: DETAILS[detail], mine: say(mine, 'as on this device'), theirs: say(theirs, 'another one') }
+        const clash = { what: DETAILS[detail], ...describe(mine, theirs) }
         return { value: who === 'them' || (who === 'both' && keep === 'theirs') ? theirs : mine, clashes: who === 'both' ? [clash] : [] }
       },
       asNew: (value) => value,
@@ -465,6 +498,7 @@ export class HomeStore {
     if (!this.#signedOut) return
     this.#signedOut = false
     this.#set({})
+    void this.flush() // what stopped when it was signed out
   }
 
   #signOut(): void {

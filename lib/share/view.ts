@@ -1,5 +1,5 @@
 import { mentionsAlarm, SHUTOFFS, type Kind, type Shutoff } from '../kinds'
-import { DEFAULT_FRONT_TEXT, isMapped, type Photo, type Place, type Point, type Property } from '../model'
+import { DEFAULT_FRONT_TEXT, isMapped, planOf, type Photo, type Place, type Point, type Property } from '../model'
 
 /**
  * What one share link shows. Built from the property and then handed to the
@@ -33,8 +33,7 @@ export interface ShareView {
 
 export function buildShareView(property: Property, { includeAlarm }: { includeAlarm: boolean }): ShareView {
   const photos = new Map(property.photos.map((photo) => [photo.id, photo]))
-  const floors = new Map(property.floors.map((floor) => [floor.id, floor]))
-  const included = property.places.filter((place) => isMapped(place) && (includeAlarm || place.kind !== 'alarm'))
+  const included = property.places.filter((place) => isMapped(place, property) && (includeAlarm || place.kind !== 'alarm'))
 
   const frontDoor: ShareStep = {
     text: property.frontText || DEFAULT_FRONT_TEXT,
@@ -49,8 +48,7 @@ export function buildShareView(property: Property, { includeAlarm }: { includeAl
         return { text: step.text, photo, mark: photo ? step.mark : null }
       })
       .filter((step) => step.text !== '' || step.photo !== null)
-    const floor = place.pin && floors.get(place.pin.floorId)
-    const planPhoto = floor && photos.get(floor.photoId)
+    const plan = planOf(place, property)
     return {
       key,
       kind: place.kind,
@@ -58,7 +56,7 @@ export function buildShareView(property: Property, { includeAlarm }: { includeAl
       where: place.where,
       steps: steps.length > 0 ? [frontDoor, ...steps] : [],
       notes: place.notes.split('\n').map((line) => line.trim()).filter(Boolean),
-      plan: place.pin && floor && planPhoto ? { floor: floor.name, photo: planPhoto, at: { x: place.pin.x, y: place.pin.y } } : null,
+      plan: place.pin && plan ? { floor: plan.floor.name, photo: plan.photo, at: { x: place.pin.x, y: place.pin.y } } : null,
     }
   }
 

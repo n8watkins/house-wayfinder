@@ -22,11 +22,13 @@ export function Steps({ place }: { place: Place }) {
   /** What the photo tray is open for: more steps, or a new photo for one step. */
   const [choosing, setChoosing] = useState<'more' | { step: string } | null>(null)
   /** Steps taken out in a row, and where each one was. */
-  const [removed, setRemoved] = useState<{ step: Step; at: number }[]>([])
+  const [takenOut, setRemoved] = useState<{ step: Step; at: number }[]>([])
   const [said, setSaid] = useState('')
   /** Nothing has been written on this map yet, so this is the moment for the tip about dictating. */
   const [isFirst] = useState(() => home.places.every((known) => known.steps.every(({ text }) => text === '')))
   const { steps } = place
+  // One can come back with another device's version of the way.
+  const removed = takenOut.filter(({ step }) => !steps.some(({ id }) => id === step.id))
   const room = COUNT_LIMITS.stepsPerPlace - steps.length
   // Once the last photo is circled, the way ends there. What is added after that belongs before it.
   const isFinished = Boolean(steps.at(-1)?.mark)
@@ -207,8 +209,13 @@ function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoose
   // The place itself is always shown large, ready for its ring.
   const large = last || opened
 
+  /** Goes up with every quick word, which takes the place of whatever is in the box. */
+  const [said, setSaid] = useState(0)
   const say = (words: string) => {
-    onChange({ text: words })
+    flushSync(() => {
+      onChange({ text: words })
+      setSaid(said + 1)
+    })
     const box = row.current?.querySelector('textarea')
     box?.focus()
   }
@@ -281,6 +288,7 @@ function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoose
           <p className="hint">If you added this photo on another phone, open this home there while it has signal. Otherwise choose it again.</p>
         )}
         <Field
+          key={said}
           label={`Directions for step ${number}`}
           hideLabel
           value={step.text}

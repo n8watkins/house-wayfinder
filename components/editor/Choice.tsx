@@ -26,7 +26,7 @@ export function Choice({ about, what }: ChoiceProps) {
     <div className="confirm unsettled" role="alert" tabIndex={-1}>
       <p>
         {what} was {wasDeleted ? 'deleted' : 'changed'} somewhere else{wasDeleted ? '' : ', so there are two versions'}. Your changes are kept on this
-        device until you choose.
+        device until you choose.{wasDeleted && about.startsWith('floor:') && ' Its pins are gone, so drop them again if you keep it.'}
       </p>
       {!wasDeleted && (
         <>
