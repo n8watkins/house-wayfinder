@@ -105,10 +105,18 @@ describe('what a link shows', () => {
     for (const [kind, labels] of Object.entries(names)) for (const label of labels) expect(kindOf(label), label).toBe(kind)
   })
 
-  it('saves small photos and readable floor plans before anything else', () => {
+  it('shows the outside first, and no picture that only the hidden alarm has a pin on', () => {
+    const names = (home: Parameters<typeof buildShareView>[0], includeAlarm = false) => buildShareView(home, { includeAlarm }).floors.map(({ name }) => name)
+    expect(names(JUNIPER_HOUSE)).toEqual(['Outside', 'Main floor', 'Lower level'])
+    const alarmAlone = { ...JUNIPER_HOUSE, places: JUNIPER_HOUSE.places.map((place) => (place.kind !== 'alarm' && place.pin?.floorId === 'main' ? { ...place, pin: null } : place)) }
+    expect(names(alarmAlone)).toEqual(['Outside', 'Lower level'])
+    expect(sharedPhotoIds(buildShareView(alarmAlone, { includeAlarm: false }))).not.toContain('plan-main')
+    expect(names(alarmAlone, true)).toContain('Main floor')
+  })
+
+  it('saves the map and small photos before anything else', () => {
     const { tasks, needed } = saveOrder(buildShareView(JUNIPER_HOUSE, { includeAlarm: false }))
-    expect(tasks[0]).toBe('valve/small')
-    expect(tasks.slice(0, needed)).toContain('plan-main/full')
+    expect(tasks.slice(0, 4)).toEqual(['plan-outside/full', 'plan-main/full', 'plan-lower/full', 'valve/small'])
     expect(tasks.slice(needed).every((task) => task.endsWith('/full'))).toBe(true)
     expect(new Set(tasks).size).toBe(tasks.length)
   })

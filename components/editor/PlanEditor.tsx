@@ -15,7 +15,11 @@ import { isHeldBack } from './holding'
 import { PhotoTray } from './PhotoTray'
 import { Picture } from './Picture'
 
-const FLOOR_NAMES = ['Main floor', 'Basement', 'Upper floor', 'Garage', 'Outside']
+const OUTSIDE = 'Outside'
+const FLOOR_NAMES = ['Main floor', 'Basement', 'Upper floor', 'Garage', OUTSIDE]
+/** A screenshot, and no search box for an address: maps may not be stored by an app that fetches them itself. */
+const HOW_OUTSIDE =
+  'Find the home in a satellite map, zoom in until the house and yard fill the screen, and take a screenshot. Keep the credit line at the edge. A drone photo works too.'
 const NUDGES = [
   { name: 'up', x: 0, y: -1 },
   { name: 'left', x: -1, y: 0 },
@@ -23,19 +27,20 @@ const NUDGES = [
   { name: 'down', x: 0, y: 1 },
 ] as const
 
-/** Floor plans and the pins on them: a second way to find a place, behind the photo route. */
+/** The home from above, outside and floor by floor, and the pins on it: the first thing a link shows. */
 export function PlanEditor({ start }: { start: string | null }) {
   const { home, store } = useEditor()
   const places = home.places.filter((place) => !place.absent)
   const [placeId, setPlaceId] = useState(start ?? places.find((place) => !place.pin)?.id ?? places[0]?.id)
   const place = places.find(({ id }) => id === placeId)
   const [floorId, setFloorId] = useState(place?.pin?.floorId ?? home.floors[0]?.id)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<'outside' | 'floor' | null>(null)
 
   const floor = home.floors.find(({ id }) => id === floorId) ?? home.floors[0]
   const photo = home.photos.find(({ id }) => id === floor?.photoId)
   const pin = place?.pin && place.pin.floorId === floor?.id ? place.pin : null
   const elsewhere = !pin && home.floors.find(({ id }) => id === place?.pin?.floorId)
+  const hasOutside = home.floors.some(({ name }) => name === OUTSIDE)
   const next = places.find((other) => !other.pin && other.id !== placeId)
 
   /** The name of this floor may be in its box only. */
@@ -54,7 +59,8 @@ export function PlanEditor({ start }: { start: string | null }) {
 
   const addFloor = ([photoId]: string[]) => {
     if (!photoId) return
-    const name = FLOOR_NAMES.find((known) => !home.floors.some((other) => other.name === known)) ?? 'Another floor'
+    const isFree = (known: string) => !home.floors.some((other) => other.name === known)
+    const name = adding === 'outside' ? OUTSIDE : (FLOOR_NAMES.find((known) => known !== OUTSIDE && isFree(known)) ?? 'Another floor')
     setFloorId(store.addFloor(name, photoId))
     // A place that has its pin already stays where it is.
     const unpinned = place?.pin && places.find((other) => !other.pin)
@@ -64,17 +70,21 @@ export function PlanEditor({ start }: { start: string | null }) {
   return (
     <>
       <h1 id="view-title" tabIndex={-1}>
-        Floor plans
+        The map
       </h1>
 
       {!floor && (
         <>
+          <p>This is what people see first: the home from above, with a pin for each place.</p>
           <p>
-            A plan is a backup for the photo route, so you can skip it. No plan? Draw each floor on its own sheet of paper: the outside walls, the
-            stairs and the front door. Rough is fine. Then take a photo of it. If you have a PDF, take a screenshot of it.
+            <b>Outside:</b> a satellite picture of the house and yard. {HOW_OUTSIDE}
+          </p>
+          <p>
+            <b>Each floor:</b> a floor plan, or a drawing on paper with the outside walls, the stairs and the front door. Rough is fine. Take a photo
+            of it, or a screenshot if it is a PDF.
           </p>
           <p className="warning">
-            Everything on the drawing can be seen by anyone with a link. Don’t write codes on it, and don’t mark the alarm: drop a pin for that instead.
+            Anyone with a link sees all of it. No address and no codes on it, and don’t mark the alarm: drop a pin for that instead.
           </p>
         </>
       )}
@@ -96,13 +106,13 @@ export function PlanEditor({ start }: { start: string | null }) {
               <p>
                 <b>
                   {pin
-                    ? `${place.label} is on the plan.`
+                    ? `${place.label} is on the map.`
                     : elsewhere
                       ? `${place.label} has its pin on ${elsewhere.name}.`
                       : `Tap where the ${place.label.toLowerCase()} is.`}
                 </b>{' '}
                 {pin && 'Tap again to move it.'}
-                {elsewhere && 'Tap to move it to this plan.'}
+                {elsewhere && 'Tap to move it here.'}
               </p>
             ) : (
               <p>Add a place first, then drop its pin here.</p>
@@ -123,7 +133,7 @@ export function PlanEditor({ start }: { start: string | null }) {
           <Markable
             photo={photo}
             picture={<Picture photo={photo} size="full" />}
-            label={`Plan of ${floor.name}. ${place ? `Tap where the ${place.label.toLowerCase()} is, or use the arrow keys.` : ''}`}
+            label={`Map of ${floor.name}. ${place ? `Tap where the ${place.label.toLowerCase()} is, or use the arrow keys.` : ''}`}
             name="Pin"
             mark={pin}
             onMark={(at) => place && store.changePlace(place.id, { pin: { ...at, floorId: floor.id } })}
@@ -171,21 +181,26 @@ export function PlanEditor({ start }: { start: string | null }) {
       )}
       {floor && !photo && (
         <p>
-          The picture of this plan is not here yet. If you added it on another phone, open this home there while it has signal. Otherwise remove this
-          plan and add it again.
+          This picture is not here yet. If you added it on another phone, open this home there while it has signal. Otherwise remove it and add it
+          again.
         </p>
       )}
       {floor && (
         <>
-          <Choice about={floorKey(floor.id)} what="This plan" />
+          <Choice about={floorKey(floor.id)} what="This picture" />
           <FloorDetails key={floor.id} floor={floor} canTurn={photo !== undefined} />
         </>
       )}
 
       {home.floors.length < COUNT_LIMITS.floorsPerProperty && (
         <div className="buttons">
-          <button type="button" className={floor ? 'button' : 'button primary'} onClick={() => !isHeldBack() && setAdding(true)}>
-            {floor ? 'Add another floor' : 'Add a floor'}
+          {!hasOutside && (
+            <button type="button" className={floor ? 'button' : 'button primary'} onClick={() => !isHeldBack() && setAdding('outside')}>
+              Add the outside
+            </button>
+          )}
+          <button type="button" className="button" onClick={() => !isHeldBack() && setAdding('floor')}>
+            {home.floors.some(({ name }) => name !== OUTSIDE) ? 'Add another floor' : 'Add a floor'}
           </button>
         </div>
       )}
@@ -199,10 +214,15 @@ export function PlanEditor({ start }: { start: string | null }) {
       )}
       {adding && (
         <PhotoTray
-          title="Which photo is the plan?"
-          hint="Tap the photo of the sketch or plan. If it is a PDF, take a screenshot of it. No codes on it, and no alarm: anyone with a link sees all of it."
+          title={adding === 'outside' ? 'Which picture shows the outside?' : 'Which photo is the plan?'}
+          hint={
+            adding === 'outside'
+              ? `${HOW_OUTSIDE} Leave out the address: anyone with a link sees all of it.`
+              : 'Tap the photo of the sketch or plan. If it is a PDF, take a screenshot of it. No codes on it, and no alarm: anyone with a link sees all of it.'
+          }
+          addLabel="Choose the picture"
           onUse={addFloor}
-          onClose={() => setAdding(false)}
+          onClose={() => setAdding(null)}
         />
       )}
     </>
@@ -239,7 +259,7 @@ function FloorDetails({ floor, canTurn }: { floor: Floor; canTurn: boolean }) {
 
   return (
     <details open={pins === 0}>
-      <summary>Name, turn or remove this plan</summary>
+      <summary>Name, turn or remove this picture</summary>
       <Field key={named} label="Which floor is this?" value={floor.name} onChange={rename} check={notEmpty('It needs a name.')} maxLength={TEXT_LIMITS.floorName} />
       <div className="phrases" role="group" aria-label="Common names">
         {FLOOR_NAMES.map((name) => (
@@ -262,8 +282,8 @@ function FloorDetails({ floor, canTurn }: { floor: Floor; canTurn: boolean }) {
         </p>
       )}
       <Confirm
-        label="Remove this plan"
-        question={`Remove the plan of ${floor.name}${pins > 0 ? ` and its ${pins === 1 ? 'pin' : `${pins} pins`}` : ''}? The places and their directions stay.`}
+        label="Remove this picture"
+        question={`Remove the picture of ${floor.name}${pins > 0 ? ` and its ${pins === 1 ? 'pin' : `${pins} pins`}` : ''}? The places and their directions stay.`}
         yes="Remove it"
         no="Keep it"
         onYes={() => store.deleteFloor(floor.id)}

@@ -15,7 +15,7 @@ The one job: a maintenance person opens a link on their phone, picks "Water shut
 
 ## Habits
 
-- Plain words in the interface, and the same word for the same thing everywhere: home, place, link, floor plan.
+- Plain words in the interface, and the same word for the same thing everywhere: home, place, link, map, floor plan.
 - Commit messages are Conventional Commits. `feat` and `fix` are for what a user would notice, in their words.
 - `npm run preview` runs the real Worker on port 3140. Offline use, security headers and size limits don't exist in `npm run dev`.
 - `npm run test:e2e` builds and serves its own copy on 127.0.0.2:3141. Set `E2E_SKIP_BUILD=1` to reuse the last build, and `E2E_CHROMIUM` to use a browser that is already installed.

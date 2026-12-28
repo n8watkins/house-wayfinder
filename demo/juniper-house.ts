@@ -41,7 +41,7 @@ export const JUNIPER_HOUSE: Property = {
     ...ROUTE_PHOTOS.map((id) => ({ id, ...PHOTO_SIZE, takenAt: null })),
     { id: 'plan-main', width: 1280, height: 1045, takenAt: null },
     { id: 'plan-lower', width: 1280, height: 1533, takenAt: null },
-    { id: 'plan-outside', width: 1280, height: 997, takenAt: null },
+    { id: 'plan-outside', width: 1280, height: 1080, takenAt: null },
   ],
   floors: [
     { id: 'main', name: 'Main floor', photoId: 'plan-main' },
@@ -73,7 +73,7 @@ export const JUNIPER_HOUSE: Property = {
         step('The valve is on the pipe left of the meter, near the ground. It has a red tag.', 'gas-meter', at(0.413, 0.649)),
       ],
       notes: 'Turn it a quarter turn with the wrench, until the flat part sits across the pipe.',
-      pin: { floorId: 'outside', x: 0.7903, y: 0.4319 },
+      pin: { floorId: 'outside', x: 0.7461, y: 0.3667 },
     }),
     place('electrical', {
       kind: 'electrical',

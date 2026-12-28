@@ -98,7 +98,7 @@ export function PlaceEditor({ place }: { place: Place }) {
             </p>
           </section>
           <p>
-            {floor ? `It has a pin on the plan “${floor.name}”. ` : 'No pin on a floor plan yet. That is a backup for the photos, so it can wait. '}
+            {floor ? `It is on the map, on “${floor.name}”. ` : 'Not on the map yet. '}
             <Go to={{ view: 'plan', place: place.id }}>{floor ? 'Move the pin' : 'Drop a pin'}</Go>
           </p>
         </>

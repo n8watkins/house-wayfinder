@@ -61,6 +61,35 @@ span.where, span.warn { display: block; }
 .status.changed button { display: block; min-height: 3rem; }
 .status:is(.changed, .here) ~ * { margin-bottom: 7rem; }
 
+/* With a map, the shutoffs stand side by side above it, so that both are on the first screen. In large type they wrap. */
+.signs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr)); gap: .5rem; }
+.home .signs li { margin: 0; display: grid; }
+.signs .sign, .signs .unmapped { flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: .25rem; min-height: 5.5rem; padding: .625rem .5rem; border-radius: .75rem; text-align: center; }
+.signs .sign::after { border-radius: .5rem; }
+.signs .icon { width: 2rem; height: 2rem; }
+.signs .sign > span, .signs .unmapped > span { flex: none; max-width: 100%; }
+.signs .sign b, .signs .unmapped b { font-size: 1.0625rem; }
+.signs .unmapped { font-size: .9375rem; }
+@media (max-width: 30rem) { .signs .sign > span { max-width: 5.5rem; } }
+/* These are on the place itself. */
+.signs .where, .signs .warn { display: none; }
+.smell { font-weight: 700; padding-top: .5rem; }
+
+/* The home from above: a tab for each picture. */
+.map { position: relative; display: flex; flex-wrap: wrap; margin: .75rem -1rem 0; border-bottom: 2px solid #000; }
+.map input { position: absolute; opacity: 0; pointer-events: none; }
+.map label { flex: 1 1 auto; display: grid; place-items: center; min-height: 3rem; padding: .375rem .625rem; font-size: 1.0625rem; font-weight: 700; text-align: center; border-bottom: 3px solid #000; }
+.map input:checked + label { background: #000; color: #fff; }
+.map input:focus-visible + label { outline: 4px solid #000; outline-offset: 3px; z-index: 1; }
+.floor { display: none; order: 1; width: 100%; }
+.map input:checked + label + .floor { display: block; }
+.map .photo { margin: 0; }
+.map .photo svg, .pin { pointer-events: auto; }
+.pin { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pin-edge { fill: none; stroke: #000; }
+.pin-face { fill: var(--sign); stroke: #fff; }
+.pin text { font-weight: 800; fill: #000; stroke: #fff; stroke-linejoin: round; paint-order: stroke; }
+
 /* One place: the same sign, then the way there. */
 .route { display: none; }
 .route:target { display: block; }

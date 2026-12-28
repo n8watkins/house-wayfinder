@@ -89,11 +89,14 @@ export function checkHome(home: Property, waiting: ReadonlySet<string>): Readine
   for (const place of unmapped) better.push({ text: `${place.label}: not mapped yet, so links leave it out.`, go: toPlace(place) })
   for (const { name, photoId } of home.floors) {
     if (!isMissing(photoId, home)) continue
-    better.push({ text: `Plan of ${name}: its picture is not here yet. ${GET_IT_HERE.replace('choose', 'add')}.`, go: { view: 'plan', place: null } })
+    better.push({ text: `Map of ${name}: its picture is not here yet. ${GET_IT_HERE.replace('choose', 'add')}.`, go: { view: 'plan', place: null } })
   }
-  // Once some have one, the others may well be outside or on a floor without a plan.
+  if (home.floors.length === 0) {
+    better.push({ text: 'Make the map: the home from above, with a pin for each place.', go: { view: 'plan', place: null } })
+  }
+  // Once some have one, the others may well be on a floor without a picture.
   if (home.floors.length > 0 && mapped.length > 0 && mapped.every((place) => !place.pin)) {
-    better.push({ text: 'Drop a pin for each place on the floor plan.', go: { view: 'plan', place: mapped[0]!.id } })
+    better.push({ text: 'Drop a pin for each place on the map.', go: { view: 'plan', place: mapped[0]!.id } })
   }
   if (!home.contactPhone) {
     better.push({ text: 'Add a phone number, in case someone gets stuck.', go: { view: 'overview' } })

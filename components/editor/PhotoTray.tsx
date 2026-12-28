@@ -10,6 +10,8 @@ import { Picture } from './Picture'
 interface PhotoTrayProps {
   title: string
   hint?: ReactNode
+  /** What its button for new photos says. */
+  addLabel?: string
   /** Choose several, numbered in the order they are tapped, starting at `first`. Otherwise one tap chooses and closes. */
   many?: { use: (count: number) => string; max: number; first?: number }
   /** Offers to add photos. The ones added to a route are then chosen for it. */
@@ -24,7 +26,7 @@ interface PhotoTrayProps {
  * Every photo of this home, in the order it was taken. One walk through the
  * house fills it, and each route is then made by tapping photos.
  */
-export function PhotoTray({ title, hint, many, canAdd = true, isOff, onUse, onClose }: PhotoTrayProps) {
+export function PhotoTray({ title, hint, addLabel, many, canAdd = true, isOff, onUse, onClose }: PhotoTrayProps) {
   const { home, waiting, preparing } = useEditor()
   const inBrowser = useInBrowser()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -72,7 +74,7 @@ export function PhotoTray({ title, hint, many, canAdd = true, isOff, onUse, onCl
       </header>
       <div className="tray-body">
         {hint && <p className="hint">{hint}</p>}
-        {canAdd && <AddPhotos label={home.photos.length === 0 ? 'Choose the photos from your walk' : 'Add photos'} onAdded={added} />}
+        {canAdd && <AddPhotos label={addLabel ?? (home.photos.length === 0 ? 'Choose the photos from your walk' : 'Add photos')} onAdded={added} />}
         {preparing && (
           <p role="status">
             Getting photo {preparing.done + 1} of {preparing.total} ready

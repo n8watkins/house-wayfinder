@@ -63,7 +63,7 @@ export function Editor({ home, links }: { home: Property; links: ShareLink[] }) 
           <nav className="aside" aria-label="This home">
             <PlaceList current={view.view === 'place' ? view.id : undefined} />
             <Go to={{ view: 'plan', place: null }} aria-current={view.view === 'plan' ? 'page' : undefined}>
-              Floor plans
+              The map
             </Go>
             <Go to={{ view: 'share' }} aria-current={view.view === 'share' ? 'page' : undefined}>
               Check and share
@@ -212,7 +212,7 @@ function Refused({ view }: { view: Target }) {
       .map(({ id, label }) => ({ name: label, go: { view: 'place', id } as const })),
     ...home.floors
       .filter(({ id }) => problems[floorKey(id)] && view.view !== 'plan')
-      .map(({ name }) => ({ name: `Plan of ${name}`, go: { view: 'plan', place: null } as const })),
+      .map(({ name }) => ({ name: `Map of ${name}`, go: { view: 'plan', place: null } as const })),
   ]
   if (refused.length === 0) return null
   return (

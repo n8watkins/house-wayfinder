@@ -2,22 +2,23 @@
 
 A map of a home for someone who has never been in it.
 
-A manager walks the house once with a phone, taking a photo at every door and turn.
-Whoever needs the water shutoff opens a link, taps **Water shutoff**, and follows those photos from the front door until they are standing in front of it.
+It shows the home from above, outside and floor by floor, with a pin on the water, gas and electrical shutoffs.
+Whoever needs the water shutoff opens a link, taps its pin or **Water shutoff**, and follows photos from the front door until they are standing in front of it.
 
-![Three phone screens. The first lists the water, gas and electrical shutoffs as large signs. The second shows the way to the water shutoff: a photo of a hall with a circle around the door to take, and a sentence above it. The third is the manager's page, where the same photos and sentences are put in order.](docs/images/screens.jpg)
+![Three phone screens. The first has large signs for the water, gas and electrical shutoffs above a picture of the house and yard from above, with a pin on the gas shutoff. The second shows the plan of the main floor with a pin on the water shutoff. The third is the page of the water shutoff: where it is in one line, its photo, its place on the plan, and the steps from the front door.](docs/images/screens.jpg)
 
 ## What the person at the house gets
 
 - A link. No account, no app.
 - The water, gas and electrical shutoffs first, in large type.
+- A map: the outside and each floor from above. Tap a pin to see the way there.
 - One photo and one sentence per turn, with a circle around the thing to look for, then what to do there and who to call if they are stuck.
 - The same page with no signal, once it has opened. It says so when everything is saved on the phone.
 
 ## What the manager does
 
+- Makes the map: a screenshot of a satellite picture or a drone photo for the outside, a plan or a sketch for each floor, and a pin for each place.
 - Takes or adds photos, taps them in walking order, and says what to do at each one.
-- Adds a pin on a floor plan or a sketch, if there is one.
 - Makes a link for one person, for a day, a week, a month or a year, and turns it off whenever they like.
 
 Everything saves by itself, and waits for signal when there is none.

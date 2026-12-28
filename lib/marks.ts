@@ -10,6 +10,31 @@ interface Size {
   height: number
 }
 
+/**
+ * A pin on the map that opens the page. Big enough for a finger on the
+ * narrowest phone, whatever the size of the picture. The name goes below it,
+ * or above it at the bottom edge, and stays inside at the sides.
+ */
+export function pinShape(image: Size, at: Point, isShutoff: boolean) {
+  const u = image.width / 100
+  const r = (isShutoff ? 5.8 : 4.6) * u
+  const [x, y] = [at.x, at.y].map((part, i) => {
+    const size = i === 0 ? image.width : image.height
+    return Math.min(Math.max(part * size, r + u), size - r - u)
+  }) as [number, number]
+  const scale = (r * 1.15) / 24
+  const isLow = y + r + 6 * u > image.height
+  return {
+    cx: round(x),
+    cy: round(y),
+    r: round(r),
+    edge: round(1.6 * u),
+    line: round(0.7 * u),
+    icon: `translate(${round(x - 12 * scale)} ${round(y - 12 * scale)}) scale(${Math.round(scale * 1000) / 1000})`,
+    name: { x: round(x), y: round(isLow ? y - r - 1.8 * u : y + r + 4.6 * u), size: round(4.2 * u), line: round(1.3 * u), anchor: at.x < 0.12 ? 'start' : at.x > 0.88 ? 'end' : 'middle' },
+  }
+}
+
 const round = (n: number) => Math.round(n * 10) / 10
 
 /** The ring on a route photo, around the exact spot. */

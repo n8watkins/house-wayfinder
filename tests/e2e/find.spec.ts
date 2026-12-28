@@ -28,6 +28,21 @@ test('one tap from the link to the way to the water shutoff', async ({ page, man
   await expect(page.getByRole('heading', { name: 'Emergency shutoffs' })).toBeVisible()
 })
 
+test('the map shows the outside first, and a pin opens the way', async ({ page, manager }) => {
+  await page.goto((await manager.link(await manager.exampleHome())).url!)
+  const map = page.getByRole('group', { name: 'The home from above' })
+  await expect(map.getByRole('radio', { name: 'Outside' })).toBeChecked()
+  await expect(map.locator('.pin.gas')).toBeInViewport()
+  await expect(map.locator('.pin.water')).toBeHidden()
+  await expect(map.locator('.pin.alarm')).toHaveCount(0)
+
+  await map.getByText('Main floor').click()
+  await expect(map.locator('.pin.gas')).toBeHidden()
+  await map.locator('.pin.water').click()
+  await expect(page.locator('#water').getByRole('heading', { level: 1 })).toBeFocused()
+  await expect(page.locator('#water-plan')).toContainText('On the map: Main floor')
+})
+
 test('a double tap on the list does not skip the way', async ({ page, manager }) => {
   await page.clock.install()
   await page.goto((await manager.link(await manager.exampleHome())).url!)

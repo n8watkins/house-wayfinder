@@ -566,8 +566,8 @@ test.describe('while a picture is being made ready, which takes a slow phone sec
     const ready = await slowDown(page)
     await page.getByRole('button', { name: 'Turn it sideways' }).click()
     await page.getByLabel('Which floor is this?').fill('Cellar')
-    await tapSpot(page.getByRole('button', { name: /^Plan of Cellar/ }), 0.25, 0.75)
-    await expect(page.getByText('Water shutoff is on the plan.')).toBeVisible()
+    await tapSpot(page.getByRole('button', { name: /^Map of Cellar/ }), 0.25, 0.75)
+    await expect(page.getByText('Water shutoff is on the map.')).toBeVisible()
     await ready()
     await uploaded(page)
     await saved(page)
@@ -577,14 +577,32 @@ test.describe('while a picture is being made ready, which takes a slow phone sec
   })
 })
 
+test('a new home starts with a picture of the outside from above, and a pin on it', async ({ signedIn: page, manager }) => {
+  const home = await manager.home('Test house', [{ kind: 'gas', label: 'Gas shutoff' }])
+  await page.goto(`/homes/${home}`)
+  await page.getByRole('link', { name: 'Make the map' }).click()
+  await page.getByRole('button', { name: 'Add the outside' }).click()
+  await page.getByRole('dialog').getByLabel('Choose the picture').setInputFiles(walk('plan-outside'))
+  await tapSpot(page.getByRole('button', { name: /^Map of Outside/ }), 0.75, 0.37)
+  await expect(page.getByText('Gas shutoff is on the map.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add the outside' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add a floor' })).toBeVisible()
+  await uploaded(page)
+  await saved(page)
+
+  await page.goto((await manager.link(home)).url!)
+  await page.locator('.map .pin.gas').click()
+  await expect(page.locator('#gas-plan')).toContainText('On the map: Outside')
+})
+
 test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: page, manager }) => {
   const home = await manager.home('Test house', [{ kind: 'water', label: 'Water shutoff' }, { kind: 'gas', label: 'Gas shutoff' }])
   await manager.photo(home, 'plan-main')
   await page.goto(`/homes/${home}`)
-  await page.getByRole('link', { name: 'Add a floor plan' }).click()
+  await page.getByRole('link', { name: 'Make the map' }).click()
   await page.getByRole('button', { name: 'Add a floor' }).click()
   await page.getByRole('button', { name: /^Photo 1 of 1/ }).click()
-  const plan = page.getByRole('button', { name: /^Plan of Main floor/ })
+  const plan = page.getByRole('button', { name: /^Map of Main floor/ })
   const isUpright = () => plan.locator('img').evaluate((image) => (image as HTMLImageElement).naturalHeight > (image as HTMLImageElement).naturalWidth)
   const before = await isUpright()
   for (const upright of [!before, before]) {
@@ -593,11 +611,11 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
     await expect.poll(isUpright).toBe(upright)
   }
   await tapSpot(plan, 0.25, 0.75)
-  await expect(page.getByText('Water shutoff is on the plan.')).toBeVisible()
+  await expect(page.getByText('Water shutoff is on the map.')).toBeVisible()
   await page.getByRole('button', { name: 'Next: Gas shutoff' }).click()
   await plan.focus()
   await page.keyboard.press('ArrowRight')
-  await expect(page.getByText('Gas shutoff is on the plan.')).toBeVisible()
+  await expect(page.getByText('Gas shutoff is on the map.')).toBeVisible()
   await saved(page)
   // Choosing one from the list: black, and not washed out by the finger that is still on it.
   const chip = page.getByRole('group', { name: 'Which place to pin' }).getByRole('button', { name: /^Water shutoff/ })
@@ -612,8 +630,8 @@ test('a floor plan takes a pin, by finger or by keyboard', async ({ signedIn: pa
 
   // Another floor, straight from the camera. One tap on it must not take a pin off the first.
   await page.getByRole('button', { name: 'Add another floor' }).click()
-  await page.getByRole('dialog').getByLabel('Add photos').setInputFiles(walk('plan-lower'))
-  await expect(page.getByRole('button', { name: /^Plan of Basement/ })).toBeVisible()
+  await page.getByRole('dialog').getByLabel('Choose the picture').setInputFiles(walk('plan-lower'))
+  await expect(page.getByRole('button', { name: /^Map of Basement/ })).toBeVisible()
   await expect(page.getByText('Gas shutoff has its pin on Main floor.')).toBeVisible()
   await uploaded(page)
 

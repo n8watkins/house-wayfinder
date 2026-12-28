@@ -34,7 +34,18 @@ export function Overview() {
         <Choice about={key} what="This" key={key} />
       ))}
 
-      <Stage number={1} title="Walk the house and take photos" done={count >= 5}>
+      <Stage number={1} title="The map" done={home.floors.length > 0}>
+        <p>
+          {home.floors.length === 0
+            ? 'The first thing people see: the home from above, with a pin for each place. A satellite picture of the outside and a pencil sketch of each floor are enough.'
+            : `${home.floors.map((floor) => floor.name).join(', ')}. ${home.places.filter((place) => place.pin).length} of ${home.places.length} places have a pin.`}
+        </p>
+        <Go to={{ view: 'plan', place: null }} className={home.floors.length === 0 ? 'button primary' : 'button'}>
+          {home.floors.length === 0 ? 'Make the map' : 'Open the map'}
+        </Go>
+      </Stage>
+
+      <Stage number={2} title="Walk the house and take photos" done={count >= 5}>
         {count === 0 ? (
           <WalkGuide />
         ) : (
@@ -54,7 +65,7 @@ export function Overview() {
         <AddPhotos label={count === 0 ? 'Choose the photos from your walk' : 'Add photos'} />
       </Stage>
 
-      <Stage number={2} title="Front door" done={front !== undefined}>
+      <Stage number={3} title="Front door" done={front !== undefined}>
         <p>Every route starts here.</p>
         <div className="front-door">
           {front && <Picture photo={front} size="small" alt="The front door" />}
@@ -73,21 +84,10 @@ export function Overview() {
         />
       </Stage>
 
-      <Stage number={3} title="Places" done={home.places.length > 0 && todo === 0}>
+      <Stage number={4} title="Places" done={home.places.length > 0 && todo === 0}>
         <p>Do the shutoffs first. Can’t find one? Skip it: links will say it isn’t on this map.</p>
         <PlaceList />
         <AddPlace />
-      </Stage>
-
-      <Stage number={4} title="Floor plan, if you have one" done={home.floors.length > 0}>
-        <p>
-          {home.floors.length === 0
-            ? 'A backup for the photos. A pencil sketch is fine, and you can skip it.'
-            : `${home.floors.map((floor) => floor.name).join(', ')}. ${home.places.filter((place) => place.pin).length} of ${home.places.length} places have a pin.`}
-        </p>
-        <Go to={{ view: 'plan', place: null }} className="button">
-          {home.floors.length === 0 ? 'Add a floor plan' : 'Open the floor plans'}
-        </Go>
       </Stage>
 
       <Stage number={5} title="Check and share">

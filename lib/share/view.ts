@@ -21,11 +21,13 @@ export interface SharePlace {
   /** From the front door to the place. Empty when nobody has mapped a route. */
   steps: ShareStep[]
   notes: string[]
-  plan: { floor: string; photo: Photo; at: Point } | null
+  plan: { floorId: string; floor: string; photo: Photo; at: Point } | null
 }
 
 export interface ShareView {
   name: string
+  /** The home from above: the outside first, because that is where somebody arrives, then floor by floor. */
+  floors: { id: string; name: string; photo: Photo }[]
   contact: { name: string; phone: string } | null
   shutoffs: { kind: Shutoff; state: 'mapped' | 'missing' | 'absent'; places: SharePlace[] }[]
   others: SharePlace[]
@@ -56,12 +58,21 @@ export function buildShareView(property: Property, { includeAlarm }: { includeAl
       where: place.where,
       steps: steps.length > 0 ? [frontDoor, ...steps] : [],
       notes: place.notes.split('\n').map((line) => line.trim()).filter(Boolean),
-      plan: place.pin && plan ? { floor: plan.floor.name, photo: plan.photo, at: { x: place.pin.x, y: place.pin.y } } : null,
+      plan: place.pin && plan ? { floorId: plan.floor.id, floor: plan.floor.name, photo: plan.photo, at: { x: place.pin.x, y: place.pin.y } } : null,
     }
   }
 
+  // A plan that has pins, but only for places this link leaves out, would hint at them.
+  const left = property.places.filter((place) => !included.includes(place) && !place.absent)
+  const isSilent = (id: string) => included.some(({ pin }) => pin?.floorId === id) || !left.some(({ pin }) => pin?.floorId === id)
+  const floors = property.floors.flatMap(({ id, name, photoId }) => {
+    const photo = photos.get(photoId)
+    return photo && isSilent(id) ? [{ id, name, photo }] : []
+  })
+
   return {
     name: property.name,
+    floors: [...floors.filter(isOutside), ...floors.filter((floor) => !isOutside(floor))],
     contact: property.contactPhone ? { name: property.contactName, phone: property.contactPhone } : null,
     shutoffs: SHUTOFFS.map((kind) => {
       const places = included
@@ -76,29 +87,27 @@ export function buildShareView(property: Property, { includeAlarm }: { includeAl
   }
 }
 
+const isOutside = ({ name }: { name: string }) => /\boutside\b/i.test(name)
+
 export function allPlaces(view: ShareView): SharePlace[] {
   return [...view.shutoffs.flatMap((shutoff) => shutoff.places), ...view.others]
 }
 
-/** The photos a link may show: the front door, its places' steps, and their floor plans. Nothing else is served. */
+/** The photos a link may show: the front door, its places' steps, and the pictures from above. Nothing else is served. */
 export function sharedPhotoIds(view: ShareView): Set<string> {
-  const ids = new Set<string>()
-  for (const place of allPlaces(view)) {
-    for (const step of place.steps) if (step.photo) ids.add(step.photo.id)
-    if (place.plan) ids.add(place.plan.photo.id)
-  }
+  const ids = new Set(view.floors.map(({ photo }) => photo.id))
+  for (const place of allPlaces(view)) for (const step of place.steps) if (step.photo) ids.add(step.photo.id)
   return ids
 }
 
 /**
- * What to save on the phone, most useful first: a small copy of each route
- * photo (the place itself, then the way there) and the floor plans, at full
- * size because their labels must be readable. With those, `needed` of them,
+ * What to save on the phone, most useful first: the pictures from above, at
+ * full size because their labels must be readable, then a small copy of each
+ * route photo (the place itself, then the way there). With those, `needed` of them,
  * the map works offline. The large route photos follow.
  */
 export function saveOrder(view: ShareView): { tasks: string[]; needed: number } {
-  const needed = new Set<string>()
-  const plans = new Set<string>()
+  const needed = new Set(view.floors.map(({ photo }) => `${photo.id}/full`))
   const large = new Set<string>()
   for (const place of allPlaces(view)) {
     const ids = place.steps.flatMap((step) => (step.photo ? [step.photo.id] : []))
@@ -107,9 +116,7 @@ export function saveOrder(view: ShareView): { tasks: string[]; needed: number } 
       needed.add(`${id}/small`)
       large.add(`${id}/full`)
     }
-    if (place.plan) plans.add(`${place.plan.photo.id}/full`)
   }
-  for (const task of plans) needed.add(task)
   return { tasks: [...new Set([...needed, ...large])], needed: needed.size }
 }
 
@@ -120,8 +127,8 @@ const mentionsKey = (text: string) =>
 /** Lines on a link that may give away more than where things are: that there is an alarm, or where a key is. */
 export function tellingLines(property: Property, options: { includeAlarm: boolean }): { line: string; about: string }[] {
   const view = buildShareView(property, options)
-  const lines = [property.name, property.contactName, ...allPlaces(view).flatMap((place) => [
-    place.label, place.where, ...place.notes, ...place.steps.map((step) => step.text), place.plan?.floor ?? '',
+  const lines = [property.name, property.contactName, ...view.floors.map(({ name }) => name), ...allPlaces(view).flatMap((place) => [
+    place.label, place.where, ...place.notes, ...place.steps.map((step) => step.text),
   ])]
   return [...new Set(lines)].flatMap((line) => {
     const about = [!options.includeAlarm && mentionsAlarm(line) && 'an alarm', mentionsKey(line) && 'a key'].filter(Boolean)

@@ -1,6 +1,6 @@
 import { ICONS } from '../icons'
-import { KIND_INFO, KINDS, type Kind } from '../kinds'
-import { flagShape, ringShape } from '../marks'
+import { isShutoff, KIND_INFO, KINDS, type Kind } from '../kinds'
+import { flagShape, pinShape, ringShape } from '../marks'
 import type { Photo, Point } from '../model'
 import { GAS_BUTTON_LINE, linesThere, SAFETY } from '../safety'
 import { sha256Hex } from '../security/token'
@@ -151,19 +151,23 @@ function previewBar({ editor, alarm }: NonNullable<SharePageOptions['preview']>)
 }
 
 /**
- * The first screen is the emergency view: the shutoffs, before anything else.
+ * The first screen is the emergency view: the shutoffs, before anything else,
+ * and right below them the home from above with a pin for every place.
  * They come first in the page too, so they show even if the rest never arrives.
  * What the page has to say about itself sits between its two halves, because
  * "this map has changed" has to show on a place as well.
  */
 function home(view: ShareView): Html {
+  const hasMap = view.floors.length > 0
   return html`<div class="home" id="home">
 <p class="name">${view.name}</p>
 <h1>Emergency shutoffs</h1>
-<ul>${view.shutoffs.map(({ kind, state, places }) => {
+<ul${hasMap && html` class="signs"`}>${view.shutoffs.map(({ kind, state, places }) => {
     if (state === 'mapped') return places.map((place) => html`<li>${sign(place)}</li>`)
     return html`<li>${unmapped(kind, state, view)}</li>`
   })}</ul>
+${hasMap && view.shutoffs.some(({ kind, state }) => kind === 'gas' && state === 'mapped') && html`<p class="smell">${GAS_BUTTON_LINE}</p>`}
+${map(view)}
 </div>
 <p class="status" id="status" role="status"><noscript>Keep this page open. It can’t be saved on this phone.</noscript></p>
 <div class="home">
@@ -175,6 +179,30 @@ ${callButton(view)}
 <button type="button" id="forget" hidden>Remove from this phone</button>
 </div>
 </div>`
+}
+
+/**
+ * One picture from above at a time, chosen with radio buttons, so it needs no
+ * script. The links above and below lead to the same places, so screen readers
+ * and the keyboard skip the pins.
+ */
+function map(view: ShareView): Html | null {
+  const { floors } = view
+  if (floors.length === 0) return null
+  const places = allPlaces(view).sort((one, other) => Number(isShutoff(one.kind)) - Number(isShutoff(other.kind)))
+  return html`<div class="map" role="group" aria-label="The home from above">${floors.map(({ id, name, photo }, i) => {
+    const pins = places.flatMap((place) => (place.plan?.floorId === id ? [pin(place, place.plan.at, photo)] : []))
+    return html`
+<input type="radio" name="floor" id="floor-${i}"${i === 0 && html` checked`}><label for="floor-${i}">${name}</label>
+<div class="floor"><div class="photo plan" data-photo="${photo.id}"><svg viewBox="0 0 ${photo.width} ${photo.height}" aria-hidden="true">${pins}</svg><p class="wait">Map loading. Use the buttons.</p></div></div>`
+  })}</div>`
+}
+
+function pin({ key, kind, label }: SharePlace, at: Point, photo: Photo): Html {
+  const { cx, cy, r, edge, line, icon, name } = pinShape(photo, at, isShutoff(kind))
+  return html`<a class="pin ${kind}" href="#${key}" tabindex="-1"><circle class="pin-edge" cx="${cx}" cy="${cy}" r="${r}" stroke-width="${edge}"/><circle class="pin-face" cx="${cx}" cy="${cy}" r="${r}" stroke-width="${line}"/><path class="flag-icon" fill-rule="evenodd" transform="${icon}" d="${ICONS[kind]}"/>${
+    isShutoff(kind) && html`<text x="${name.x}" y="${name.y}" font-size="${name.size}" stroke-width="${name.line}" text-anchor="${name.anchor}">${label}</text>`
+  }</a>`
 }
 
 function sign(place: SharePlace): Html {
@@ -206,16 +234,15 @@ function route(place: SharePlace, view: ShareView, photos: string): Html {
     target?.photo && html`<a class="thumb" href="#${key}-there" data-jump data-photo="${target.photo.id}" aria-label="Go to the photo of it"></a>`
   }</div>
 ${before.length > 0 && html`<div class="safety">${before.map((line) => html`<p>${line}</p>`)}</div>`}
+${plan && html`<div class="part plan" id="${key}-plan"><h2>On the map: ${plan.floor}</h2>
+${photoBox(plan.photo, photos, `${plan.floor} from above, with ${label} marked`, planted(plan.photo, plan.at, kind))}</div>`}
 ${count > 0
     ? html`<p class="count">Follow ${count === 1 ? 'this step' : `these ${count} steps`} from the front door</p>
 <ol class="steps">${steps.map((step, i) => stepItem(step, i, place, photos))}</ol>`
-    : html`<p class="count">There are no directions from the front door yet.${plan && ' Use the floor plan below.'}</p>`}
+    : html`<p class="count">There are no directions from the front door yet.${plan && ' Use the map above.'}</p>`}
 ${(notes.length > 0 || there.length > 0) && html`<div class="part"><h2>What to do</h2>
 ${notes.length > 0 && html`<ul class="notes">${notes.map((line) => html`<li>${line}</li>`)}</ul>`}
 ${there.length > 0 && html`<div class="there">${there.map((line) => html`<p>${line}</p>`)}</div>`}</div>`}
-${plan && html`<div class="part plan" id="${key}-plan"><h2>Can’t find it? Floor plan: ${plan.floor}</h2>
-<p class="count">It is inside the circle.</p>
-${photoBox(plan.photo, photos, `Floor plan, ${plan.floor}, with ${label} marked`, planted(plan.photo, plan.at, kind))}</div>`}
 ${callButton(view)}
 <a class="button" href="#home">All places</a>
 </section>`

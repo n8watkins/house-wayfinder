@@ -59,10 +59,10 @@ describe('what is left to do', () => {
     expect(checkHome(home, new Set()).needed).toEqual([])
   })
 
-  it('suggests pins only while a floor plan has none: other places can be outside, or on another floor', () => {
+  it('suggests pins only while the map has none: other places can be on a floor without a picture', () => {
     const plan = { photos: [aPhoto('p'), aPhoto('plan')], frontPhotoId: 'p', contactPhone: '555 0100', floors: [{ id: 'f', name: 'Main', photoId: 'plan' }] }
     const places = [aPlace({ id: 'w', kind: 'water', ...READY }), aPlace({ id: 'g', kind: 'gas', ...READY }), aPlace({ id: 'e', kind: 'electrical', ...READY })]
-    expect(checkHome(aHome({ ...plan, places }), new Set()).better.map(({ text }) => text)).toEqual(['Drop a pin for each place on the floor plan.'])
+    expect(checkHome(aHome({ ...plan, places }), new Set()).better.map(({ text }) => text)).toEqual(['Drop a pin for each place on the map.'])
     const pinned = [{ ...places[0]!, pin: { floorId: 'f', x: 0.5, y: 0.5 } }, ...places.slice(1)]
     expect(checkHome(aHome({ ...plan, places: pinned }), new Set()).better).toEqual([])
   })
@@ -77,6 +77,7 @@ describe('what is left to do', () => {
       // Nobody would notice these on the link itself: it doesn't mention them.
       'Boiler: not mapped yet, so links leave it out.',
       'Barn water: not mapped yet, so links leave it out.',
+      'Make the map: the home from above, with a pin for each place.',
       'Add a phone number, in case someone gets stuck.',
     ])
     expect(shutoffsReady).toBe(false)
@@ -88,7 +89,7 @@ describe('what is left to do', () => {
     const left = (...missing: string[]) => checkHome({ ...full, photos: full.photos.filter(({ id }) => !missing.includes(id)) }, new Set())
     expect(left()).toEqual({ needed: [], better: [], shutoffsReady: true })
     expect(left('front').better.map(({ text }) => text)).toEqual([expect.stringMatching(/^The photo of the front door is not here yet/)])
-    expect(left('plan').better[0]!.text).toMatch(/^Plan of Main: its picture is not here yet/)
+    expect(left('plan').better[0]!.text).toMatch(/^Map of Main: its picture is not here yet/)
     expect(left('p')).toMatchObject({ shutoffsReady: false, better: [{ text: expect.stringMatching(/^w: a photo is not here yet/) }, {}] })
   })
 
