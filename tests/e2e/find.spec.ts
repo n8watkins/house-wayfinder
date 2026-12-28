@@ -48,6 +48,27 @@ test('says that nothing is saved on a phone with the wrong date', async ({ page,
   await expect(page.locator('#status')).toHaveText('Not saved, because the date on this phone looks wrong. Keep this page open.')
 })
 
+test.describe('on a phone whose date is ahead', () => {
+  test.use({ expectErrors: true })
+
+  test('a place promises nothing, the page stays without signal, and a link that was turned off stops', async ({ page, manager }) => {
+    await page.clock.install({ time: Date.now() + 8 * 864e5 })
+    const home = await manager.exampleHome()
+    const link = await manager.link(home)
+    await page.goto(`${link.url!}#water`)
+    await expect(page.locator('#status')).toHaveText('All photos are here. You can go now, but keep this page open.')
+    const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.route('**/s/**', (route) => route.abort())
+    await page.clock.runFor(65 * 60_000)
+    await look()
+    await expect(page.locator('#water .do').first()).toBeVisible()
+    await page.unrouteAll()
+    await manager.call('DELETE', `/api/homes/${home}/links/${link.id}`)
+    await page.clock.runFor(4 * 60_000)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
+  })
+})
+
 test.describe('with bad signal', () => {
   test.use({ expectErrors: true })
 
@@ -327,6 +348,121 @@ test.describe('with bad signal', () => {
     await page.clock.fastForward(60 * 60_000)
     await look()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
+  })
+
+  test('a link that runs out while somebody reads the saved copy stays on screen too', async ({ page, manager, network }) => {
+    const link = await manager.link(await manager.exampleHome(), { days: 1 })
+    await page.goto(network.url + path(link.url!))
+    await expect(page.locator('#status')).toContainText(SAVED)
+    await ageSavedCopy(page, 60)
+    network.set('none')
+    const end = Date.now() + 4000
+    await changeSavedCopy(page, { 'X-Wayfinder-Offline-Until': String(end) })
+    await page.reload()
+    await page.evaluate((until) => (document.body.dataset.until = String(until)), end)
+    await page.getByRole('link', { name: /Water shutoff/ }).click()
+    withDatabase((db) => db.prepare('UPDATE links SET expires_at = ? WHERE id = ?').run(end, link.id))
+    await page.waitForTimeout(4200)
+    network.set('good')
+    await signalReturns(page)
+    await expect(page.locator('#status')).toHaveText('This link has ended. Keep this page open until you are done.')
+    await expect(page.locator('#water .do').first()).toBeVisible()
+    expect(await page.evaluate(() => caches.keys())).toEqual([])
+  })
+
+  test('left-over photos are not thrown away under a page that is saving itself', async ({ page, context, manager, network }) => {
+    const { url } = await manager.link(await manager.exampleHome())
+    await page.goto(network.url + path(url!))
+    await expect(page.locator('#status')).toContainText(SAVED)
+    // As after a first visit that was cut short: some photos, whose day is over, and no page or service worker.
+    await page.evaluate(async () => {
+      const cache = await caches.open((await caches.keys())[0]!)
+      await cache.delete('/s/_saved/page')
+      for (const request of await cache.keys()) {
+        await cache.put(request, new Response(await (await cache.match(request))!.blob(), { headers: { 'X-Wayfinder-Offline-Until': '1000' } }))
+      }
+      for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister()
+    })
+    await page.goto('about:blank')
+    // The page's own copy comes after the service worker has started.
+    await context.route(network.url + path(url!), async (route) => {
+      if (!route.request().isNavigationRequest()) await new Promise((resolve) => setTimeout(resolve, 1500))
+      await route.continue()
+    })
+    await page.goto(network.url + path(url!))
+    await expect(page.locator('#status')).toContainText(SAVED)
+    network.set('none')
+    await page.reload()
+    await expect(page.locator('#home .sign.water')).toBeVisible()
+  })
+
+  test('asking for the new version without signal does not take the directions away', async ({ page, manager, network }) => {
+    await page.clock.install()
+    await page.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'))
+    const home = await manager.exampleHome()
+    await page.goto(`${network.url}${path((await manager.link(home)).url!)}#water`)
+    await expect(page.locator('#status')).toContainText('keep this page open')
+    const { id, ...place } = (await manager.read(home)).places.find(({ kind }) => kind === 'water')!
+    await manager.call('PUT', `/api/homes/${home}/places/${id}`, { ...place, where: 'Moved: now in the garage' })
+    await page.clock.runFor(4 * 60_000)
+    const button = page.locator('#status button')
+    await expect(button).toHaveText('Show the new one')
+    network.set('none')
+    await button.click()
+    await expect(button).toHaveText('No signal for the new one. Try again')
+    await expect(page.locator('#water .do').first()).toBeVisible()
+    network.set('good')
+    await button.click()
+    await expect(page.locator('#home .sign.water')).toContainText('Moved: now in the garage')
+  })
+
+  test('a photo that was replaced while the page loads leads to the new version at once', async ({ page, manager }) => {
+    const home = await manager.exampleHome()
+    const { url } = await manager.link(home)
+    const { id, ...place } = (await manager.read(home)).places.find(({ kind }) => kind === 'water')!
+    const old = place.steps[1]!.photoId!
+    let isReplaced = false
+    await page.route(`**/p/${old}/*`, (route) => (isReplaced ? route.continue() : route.abort()))
+    await page.goto(`${url!}#water`)
+    await expect(page.getByRole('button', { name: 'Photo did not load. Tap to try again.' })).toBeVisible()
+    const photoId = await manager.photo(home, 'hall')
+    const places = (await manager.read(home)).places
+    for (const { id: other, ...rest } of places) {
+      const steps = rest.steps.map((step) => (step.photoId === old ? { ...step, photoId, mark: null } : step))
+      await manager.call('PUT', `/api/homes/${home}/places/${other}`, { ...rest, steps })
+    }
+    expect(id).toBeTruthy()
+    isReplaced = true
+    await page.getByRole('button', { name: 'Photo did not load. Tap to try again.' }).first().click()
+    await expect(page.getByRole('button', { name: 'Show the new one' })).toBeVisible()
+  })
+
+  test('one Wi-Fi sign-in page instead of the service worker does not keep a map from being saved', async ({ page, manager, network }) => {
+    const { url } = await manager.link(await manager.exampleHome())
+    network.lose((asked, time) => asked === '/s/sw.js' && time === 1)
+    let first = true
+    await page.context().route('**/s/sw.js', (route) => {
+      if (!first) return route.continue()
+      first = false
+      return route.fulfill({ contentType: 'text/html', body: '<h1>Welcome to Guest Wi-Fi</h1>' })
+    })
+    await page.goto(network.url + path(url!))
+    await expect(page.locator('#status')).toContainText(SAVED, { timeout: 40_000 })
+  })
+
+  test('says saved when only the large photos had no room', async ({ page, manager }) => {
+    const { url } = await manager.link(await manager.exampleHome())
+    await page.addInitScript(() => {
+      const put = Cache.prototype.put
+      Cache.prototype.put = function (key, response) {
+        const needed = JSON.parse(document.body.dataset.save!).slice(0, Number(document.body.dataset.needed)) as string[]
+        const isLarge = String(key).endsWith('.jpg') && !needed.some((task) => String(key).includes(task))
+        return isLarge ? Promise.reject(new DOMException('Full', 'QuotaExceededError')) : put.call(this, key, response)
+      }
+    })
+    await page.goto(url!)
+    await expect(page.locator('#status')).toContainText(SAVED)
+    await expect(page.getByRole('button', { name: 'Remove from this phone' })).toBeVisible()
   })
 
   test('a link that has run out stops, online and offline', async ({ page, manager, network }) => {

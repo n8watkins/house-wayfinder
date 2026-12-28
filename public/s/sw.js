@@ -14,7 +14,7 @@ const QUICK = 2000
 const SLOWEST = 25000
 
 self.addEventListener('install', () => self.skipWaiting())
-self.addEventListener('activate', (event) => event.waitUntil(sweep().then(() => self.clients.claim())))
+self.addEventListener('activate', (event) => event.waitUntil(openMaps().then(sweep).then(() => self.clients.claim())))
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
@@ -24,7 +24,9 @@ self.addEventListener('fetch', (event) => {
   const saved = name.then(savedPage)
   const network = Promise.all([name, saved]).then(([n, copy]) => fromNetwork(url.pathname, n, copy !== null))
   /* Keeps going after the saved copy is on screen, so that copy is refreshed or removed. */
-  event.waitUntil(network.catch(() => {}).then(sweep))
+  event.waitUntil(
+    Promise.all([name, network.then((got) => got.ours, () => false)]).then(([n, isUsing]) => sweep(isUsing ? [n] : []))
+  )
   event.respondWith(saved.then((copy) => (copy ? quickest(copy, network) : network.then((got) => got.response, noSignal))))
 })
 
@@ -80,14 +82,23 @@ function quickest(saved, network) {
 }
 
 /* A saved map ends when its link does, even on a phone that never comes back
-   online. If its page was never saved, the photos know that day too. */
-async function sweep() {
+   online. If its page was never saved, the photos know that day too. A map that
+   is being saved right now stays: its page would go on putting things into a
+   copy that is gone, and call it saved. */
+async function sweep(using) {
   for (const name of await caches.keys()) {
-    if (!name.startsWith(PREFIX)) continue
+    if (!name.startsWith(PREFIX) || using.includes(name)) continue
     const cache = await caches.open(name)
     const saved = (await cache.match(PAGE, { ignoreVary: true })) || (await cache.matchAll())[0]
     if (saved && !isCurrent(saved)) await caches.delete(name)
   }
+}
+
+/* The copies of the maps that are open on this phone. */
+async function openMaps() {
+  const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  const links = open.map((client) => LINK.exec(new URL(client.url).pathname)).filter(Boolean)
+  return Promise.all(links.map((link) => cacheName(link[1])))
 }
 
 function noSignal() {

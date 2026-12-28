@@ -42,8 +42,9 @@ export async function renderSharePage(view: ShareView, options: SharePageOptions
   const content = html`${options.preview && previewBar(options.preview)}
 <main>${home(view)}
 ${allPlaces(view).map((place) => route(place, view, options.photos))}</main>`
-  // Changes whenever anything on the page does, so a phone can tell its saved copy is out of date.
-  const version = (await sha256Hex(SCRIPT + STYLE + content.source)).slice(0, 16)
+  // Changes whenever the map does, so a phone can tell its saved copy is out of date. An update of the app is no
+  // change of the map: nobody should distrust directions because of it, and every visit saves the page again anyway.
+  const version = (await sha256Hex(JSON.stringify(view))).slice(0, 16)
   const body = await document(
     'House map',
     html`<body data-mode="${options.mode}" data-photos="${options.photos}" data-cache="${options.cache}" data-version="${version}" data-until="${options.offlineUntil}" data-needed="${needed}" data-save="${JSON.stringify(tasks)}">
@@ -65,7 +66,8 @@ ${content}
 
 /**
  * The page for a link that ended, was turned off or never existed: the same
- * words each time, and nothing about the property.
+ * words each time, and nothing about the property. A page that is still open
+ * can tell from the time whether its link ran out or was turned off.
  */
 export async function renderEndedPage(): Promise<SharePage> {
   const body = await document(
@@ -76,7 +78,7 @@ export async function renderEndedPage(): Promise<SharePage> {
 <p>If anyone is in danger, call 911.</p>
 </main></body>`
   )
-  return { body, headers: { ...(await pageHeaders()), 'X-Wayfinder-Link': 'ended' } }
+  return { body, headers: { ...(await pageHeaders()), 'X-Wayfinder-Link': 'ended', 'X-Wayfinder-Time': String(Date.now()) } }
 }
 
 async function document(title: string, body: Html): Promise<string> {
