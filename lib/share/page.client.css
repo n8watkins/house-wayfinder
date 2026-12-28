@@ -64,13 +64,12 @@ span.where, span.warn { display: block; }
 /* With a map, the shutoffs stand side by side above it, so that both are on the first screen. In large type they wrap. */
 .signs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr)); gap: .5rem; }
 .home .signs li { margin: 0; display: grid; }
-.signs .sign, .signs .unmapped { flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: .25rem; min-height: 5.5rem; padding: .625rem .5rem; border-radius: .75rem; text-align: center; }
+.signs .sign, .signs .unmapped { flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: .25rem; min-height: 5.5rem; padding: .625rem .375rem; border-radius: .75rem; text-align: center; }
 .signs .sign::after { border-radius: .5rem; }
 .signs .icon { width: 2rem; height: 2rem; }
 .signs .sign > span, .signs .unmapped > span { flex: none; max-width: 100%; }
-.signs .sign b, .signs .unmapped b { font-size: 1.0625rem; }
+.signs .sign b, .signs .unmapped b { font-size: 1rem; }
 .signs .unmapped { font-size: .9375rem; }
-@media (max-width: 30rem) { .signs .sign > span { max-width: 5.5rem; } }
 /* These are on the place itself. */
 .signs .where, .signs .warn { display: none; }
 .smell { font-weight: 700; padding-top: .5rem; }
