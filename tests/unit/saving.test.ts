@@ -30,9 +30,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** Opens the editor, as a page does: with what the server has now. */
-async function open(): Promise<HomeStore> {
-  const { links, ...property } = await readHome(home.id)
+/** Opens the editor, as a page does: with what the server had when it drew the page. */
+async function open(drawn?: typeof home): Promise<HomeStore> {
+  const { links, ...property } = drawn ?? (await readHome(home.id))
   const store = new HomeStore(property, links)
   closers.push(store.start())
   return store
@@ -65,6 +65,24 @@ describe('a lost answer', () => {
     await store.flush()
     expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
     expect(await saved()).toMatchObject({ where: 'Furnace room, left wall, low down', notes: 'Turn it to the right.' })
+  })
+
+  it.each([
+    ['going on from it', 'Left wall, low down'],
+    ['taking it back', 'Furnace room'],
+  ])('is still recognised when another device changed something else since: %s', async (_, next) => {
+    await changedElsewhere({ where: 'Furnace room' })
+    const store = await open()
+    signal.state = 'deaf'
+    store.changePlace(water(store).id, { where: 'Left wall' })
+    await store.flush()
+    await changedElsewhere({ notes: 'Turn it to the right.' })
+    signal.state = 'good'
+    store.changePlace(water(store).id, { where: next })
+    await store.flush()
+    expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
+    expect(await saved()).toMatchObject({ where: next, notes: 'Turn it to the right.' })
+    expect(water(store)).toMatchObject({ where: next, notes: 'Turn it to the right.' })
   })
 
   it('is not mistaken for one after the page was closed either', async () => {
@@ -117,9 +135,24 @@ describe('an unsaved change', () => {
     release()
     const store = await open()
     expect(store.getState().home).toMatchObject({ name: 'Juniper Hill', contactName: 'Dana' })
+    await store.flush()
     signal.state = 'good'
     await store.flush()
     expect(await readHome(home.id)).toMatchObject({ name: 'Juniper Hill', contactName: 'Dana' })
+  })
+
+  it('that arrives while the next page is being drawn is on that page too', async () => {
+    const before = await open()
+    const release = signal.hold()
+    before.changePlace(water(before).id, { where: 'Left wall' })
+    const arrived = before.flush()
+    await vi.advanceTimersByTimeAsync(0)
+    const drawn = await readHome(home.id)
+    release()
+    await arrived
+    expect(countDrafts().size).toBe(0)
+    const store = await open(drawn)
+    await vi.waitFor(() => expect(water(store).where).toBe('Left wall'))
   })
 
   it('does not overwrite what another device saved since', async () => {
@@ -131,10 +164,10 @@ describe('an unsaved change', () => {
     await detailElsewhere({ contactName: 'Dana', was: '' })
     signal.state = 'good'
     const store = await open()
+    await store.flush()
     expect(store.getState().problems).toEqual({
       'home:frontText': expect.objectContaining({ clashes: [{ what: 'Front door', mine: '“The green door”', theirs: '“The green door on the porch”' }] }),
     })
-    await store.flush()
     expect(await readHome(home.id)).toMatchObject({ name: 'Juniper Hill', contactName: 'Dana', frontText: 'The green door on the porch' })
     store.settle('home:frontText', 'mine')
     await store.flush()
@@ -333,7 +366,7 @@ describe('deleting', () => {
     signal.state = 'none'
     await store.deletePlace(id)
     expect(store.getState().home.places).toHaveLength(1)
-    expect(signal.sent).toEqual([])
+    expect(signal.sent).not.toContain('DELETE')
   })
 
   it('a place without signal leaves it there, and what was typed in it', async () => {
@@ -357,8 +390,9 @@ describe('putting two versions together', () => {
   const [first, second] = base.steps as [Step, Step]
   const circle = { x: 0.1, y: 0.1 }
   /** Both versions of the route, put together. The words are `text`, and "o" after them is a circle. */
-  const together = (mine: Step[], theirs: Step[], keep: 'mine' | 'theirs' = 'mine') => {
-    const { value, clashes } = merge(base, { ...base, steps: mine }, { ...base, steps: theirs, rev: 2 }, keep)
+  const together = (mine: Step[], theirs: Step[], keep: 'mine' | 'theirs' = 'mine', ...sent: Step[][]) => {
+    const known = [base, ...sent.map((steps) => ({ ...base, steps }))]
+    const { value, clashes } = merge(known, { ...base, steps: mine }, { ...base, steps: theirs, rev: 2 }, keep)
     return { way: value.steps.map(({ text, mark }) => text + (mark ? ' o' : '')), clashes }
   }
 
@@ -409,8 +443,24 @@ describe('putting two versions together', () => {
     expect(together(turned, other).clashes).toEqual([{ what: 'The way there', mine: 'as on this device', theirs: 'other steps, or in another order' }])
   })
 
+  it('knows its own steps again, one by one, when they come back with somebody else’s changes', () => {
+    const [closet, written] = [aStep('c', 'Past the closet'), { ...second, text: 'Down the stairs' }]
+    const sent = [first, closet, second]
+    const theirs = [{ ...first, mark: circle }, closet, second]
+    // What was sent has arrived. Since then this side went on writing, or took back what it had added.
+    expect(together([first, { ...closet, text: 'Past the coats' }, written], theirs, 'mine', sent)).toEqual({
+      way: ['Go in o', 'Past the coats', 'Down the stairs'],
+      clashes: [],
+    })
+    expect(together([first, second], theirs, 'mine', sent)).toEqual({ way: ['Go in o', 'Go down'], clashes: [] })
+    // Taking back a step that they went on writing is for a person to decide.
+    expect(together([first, second], [first, { ...closet, text: 'Past the freezer' }, second], 'mine', sent).clashes).toEqual([
+      { what: 'The way there', mine: '2 steps', theirs: '3 steps, and only there: “Past the freezer”' },
+    ])
+  })
+
   it('says so when both moved the pin', () => {
-    expect(merge(base, { ...base, pin: null }, { ...base, pin: { floorId: 'f', x: 0.1, y: 0.5 } }, 'mine').clashes).toEqual([
+    expect(merge([base], { ...base, pin: null }, { ...base, pin: { floorId: 'f', x: 0.1, y: 0.5 } }, 'mine').clashes).toEqual([
       { what: 'Pin', mine: 'none', theirs: 'in another spot' },
     ])
   })

@@ -15,7 +15,8 @@ export function withDatabase<T>(work: (db: DatabaseSync) => T): T {
   if (!file) throw new Error('The test server has no database yet')
   const db = new DatabaseSync(join(DATABASES, file))
   try {
-    db.exec('PRAGMA busy_timeout = 5000')
+    // The server doesn't wait for a lock, so a write here has to be over at once.
+    db.exec('PRAGMA busy_timeout = 5000; PRAGMA synchronous = OFF')
     return work(db)
   } finally {
     db.close()

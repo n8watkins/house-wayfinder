@@ -69,58 +69,63 @@ const FLOOR_PARTS: Part<Floor>[] = [
 ]
 
 const isSame = <T>(parts: Part<T>[], one: T, other: T) => parts.every(({ of }) => JSON.stringify(of(one)) === JSON.stringify(of(other)))
-const order = (steps: Step[]) => steps.map(({ id }) => id).join()
+const isSameStep = (one: Step | undefined, other: Step | undefined) => (one && other ? isSame(STEP_PARTS, one, other) : one === other)
+const isSameOrder = (some: Step[], others: Step[]) => some.map(({ id }) => id).join() === others.map(({ id }) => id).join()
 const same = (steps: Step[], { id }: Step) => steps.find((step) => step.id === id)
+
+/**
+ * Which side changed something. `known` is what the edit on this device began
+ * from and every version it has sent since: any of those can have arrived
+ * without an answer, so finding one of them again is no change by the others.
+ */
+export function changedBy<T>(known: T[], mine: T, theirs: T, isSame: (one: T, other: T) => boolean): 'nobody' | 'me' | 'them' | 'both' {
+  if (isSame(mine, theirs)) return 'nobody'
+  if (known.some((version) => isSame(version, theirs))) return 'me'
+  return known.length > 0 && known.every((version) => isSame(version, mine)) ? 'them' : 'both'
+}
 
 /** Whether two versions of a place say the same, whichever was saved last. */
 export const isSameContent = (one: Content, other: Content): boolean =>
-  isSame(PLACE_PARTS, one, other) &&
-  order(one.steps) === order(other.steps) &&
-  one.steps.every((step, i) => isSame(STEP_PARTS, step, other.steps[i]!))
+  isSame(PLACE_PARTS, one, other) && isSameOrder(one.steps, other.steps) && one.steps.every((step, i) => isSameStep(step, other.steps[i]))
 
 /**
  * Puts two versions of a place together, part by part. What only one side
- * changed since `base` comes from that side. What each side changed in its own
- * way is a clash: a person has to choose, and `keep` says what they chose.
+ * changed comes from that side. What each side changed in its own way is a
+ * clash: a person has to choose, and `keep` says what they chose.
  */
-export function merge(base: Content | undefined, mine: Place, theirs: Place, keep: Keep): { value: Place; clashes: Difference[] } {
-  const place = mergeParts<Content>(PLACE_PARTS, base, mine, theirs, keep)
-  const way = mergeSteps(base?.steps, mine.steps, theirs.steps, keep)
+export function merge(known: Content[], mine: Place, theirs: Place, keep: Keep): { value: Place; clashes: Difference[] } {
+  const place = mergeParts<Content>(PLACE_PARTS, known, mine, theirs, keep)
+  const way = mergeSteps(known.map(({ steps }) => steps), mine.steps, theirs.steps, keep)
   return { value: { ...mine, ...place.value, steps: way.steps, rev: theirs.rev }, clashes: [...place.clashes, ...way.clashes] }
 }
 
 /** The same for a floor plan, which can be turned on the phone while the laptop gives it a name. */
-export const mergeFloors = (base: Floor | undefined, mine: Floor, theirs: Floor, keep: Keep) => mergeParts(FLOOR_PARTS, base, mine, theirs, keep)
+export const mergeFloors = (known: Floor[], mine: Floor, theirs: Floor, keep: Keep) => mergeParts(FLOOR_PARTS, known, mine, theirs, keep)
 export const isSameFloor = (one: Floor, other: Floor): boolean => isSame(FLOOR_PARTS, one, other)
 
-function mergeParts<T>(parts: Part<T>[], base: T | undefined, mine: T, theirs: T, keep: Keep): { value: T; clashes: Difference[] } {
+function mergeParts<T>(parts: Part<T>[], known: T[], mine: T, theirs: T, keep: Keep): { value: T; clashes: Difference[] } {
   const value = { ...mine }
   const clashes: Difference[] = []
   for (const part of parts) {
-    if (isSame([part], mine, theirs)) continue
-    const iChangedIt = !base || !isSame([part], base, mine)
-    const theyChangedIt = !base || !isSame([part], base, theirs)
-    if (iChangedIt && theyChangedIt) clashes.push({ what: part.what, ...part.describe(mine, theirs) })
-    if (theyChangedIt && (!iChangedIt || keep === 'theirs')) for (const field of part.fields) value[field] = theirs[field]
+    const who = changedBy(known, mine, theirs, (one, other) => isSame([part], one, other))
+    if (who === 'both') clashes.push({ what: part.what, ...part.describe(mine, theirs) })
+    if (who === 'them' || (who === 'both' && keep === 'theirs')) for (const field of part.fields) value[field] = theirs[field]
   }
   return { value, clashes }
 }
 
 /** Step by step, because the words are often typed on a laptop while the photos are chosen and circled on a phone. */
-function mergeSteps(base: Step[] | undefined, mine: Step[], theirs: Step[], keep: Keep): { steps: Step[]; clashes: Difference[] } {
+function mergeSteps(known: Step[][], mine: Step[], theirs: Step[], keep: Keep): { steps: Step[]; clashes: Difference[] } {
   const clashes: Difference[] = []
+  const versionsOf = (step: Step) => known.map((steps) => same(steps, step))
 
   // Which steps there are, and in which order, comes from the side that changed that.
-  const isMine = !base || order(base) !== order(mine)
-  const isTheirs = !base || order(base) !== order(theirs)
-  let way = isMine ? mine : theirs
-  const other = isMine ? theirs : mine
-  const isDropped = (step: Step) => {
-    const before = same(base ?? [], step)
-    return !same(way, step) && !(before && isSame(STEP_PARTS, before, step))
-  }
+  const who = changedBy(known, mine, theirs, isSameOrder)
+  let way = who === 'them' ? theirs : mine
+  const other = who === 'them' ? mine : theirs
+  const isDropped = (step: Step) => !same(way, step) && changedBy(versionsOf(step), same(mine, step), same(theirs, step), isSameStep) === 'both'
   // Two different routes, or one without a step that the other side was still writing.
-  if (order(mine) !== order(theirs) && ((isMine && isTheirs) || other.some(isDropped))) {
+  if (who === 'both' || other.some(isDropped)) {
     clashes.push({ what: 'The way there', ...describeWays(mine, theirs) })
     way = keep === 'mine' ? mine : theirs
   }
@@ -128,7 +133,7 @@ function mergeSteps(base: Step[] | undefined, mine: Step[], theirs: Step[], keep
   const steps = way.map((step) => {
     const [my, their] = [same(mine, step), same(theirs, step)]
     if (!my || !their) return step
-    const merged = mergeParts(STEP_PARTS, same(base ?? [], step), my, their, keep)
+    const merged = mergeParts(STEP_PARTS, versionsOf(step).filter((version) => version !== undefined), my, their, keep)
     // Its number on this page, where the front door is step 1.
     const number = mine.indexOf(my) + 2
     clashes.push(...merged.clashes.map(({ what, ...versions }) => ({ what: `${what} ${number}`, ...versions })))

@@ -2,7 +2,7 @@ import type { Kind } from '../kinds'
 import type { LinkDays } from '../limits'
 import type { Floor, HomeDetail, HomeDetails, Photo, Place, Property, ShareLink } from '../model'
 import { cleanLine } from '../text'
-import { isSameContent, isSameFloor, merge, mergeFloors, quote } from '../versions'
+import { changedBy, isSameContent, isSameFloor, merge, mergeFloors, quote } from '../versions'
 import { api, ApiError } from './api'
 import { Drafts, forgetDrafts, noteAdding, takeUnadded } from './drafts'
 import { preparePhoto, type PreparedPhoto } from './image'
@@ -65,6 +65,8 @@ export class HomeStore {
   #signedOut = false
   /** Goes up with everything that reaches the server, so an older answer is never taken for news. */
   #changes = 0
+  /** The last time it read the home again. The next time waits for it, so a newer answer is never overtaken by an older one. */
+  #reading: Promise<unknown> = Promise.resolve()
   /** When it last asked what other devices did. */
   #lookedAt = 0
 
@@ -112,6 +114,7 @@ export class HomeStore {
   /** Runs in the browser only: picks up what an earlier visit couldn't send, and listens for signal. */
   start(): () => void {
     for (const [key, draft] of this.#drafts.takeOver()) this.#item(key)?.restore(draft)
+    void this.#catchUp()
     const unadded = takeUnadded(this.state.home.id)
     if (unadded > 0) {
       const were = unadded === 1 ? '1 photo was' : `${unadded} photos were`
@@ -125,7 +128,6 @@ export class HomeStore {
 
     const wake = () => void (document.visibilityState === 'visible' ? this.#catchUp() : this.flush())
     // A laptop that lies open next to the phone taking the photos hears nothing until somebody turns to it again.
-    this.#lookedAt = Date.now()
     const turnedTo = () => void (Date.now() - this.#lookedAt > LOOK_AGAIN_AFTER && this.#catchUp())
     const backFromAnotherPage = (event: PageTransitionEvent) => event.persisted && wake()
     // Photos that aren't ready yet are nowhere but in this page.
@@ -170,7 +172,9 @@ export class HomeStore {
   /** Reads the home again, or answers null if it is gone. */
   async #latest(): Promise<(Property & { links: ShareLink[] }) | null> {
     try {
-      const latest = await api<Property & { links: ShareLink[] }>('GET', this.#base)
+      const reading = this.#reading.then(() => api<Property & { links: ShareLink[] }>('GET', this.#base))
+      this.#reading = reading.catch(() => null)
+      const latest = await reading
       if (this.#signedOut) this.#reached()
       return latest
     } catch (error) {
@@ -332,11 +336,10 @@ export class HomeStore {
       },
       isSame,
       // It is one thing: if both sides changed it, a person has to choose.
-      merge: (base, mine, theirs, keep) => {
-        if (isSame(mine, theirs) || (base !== undefined && isSame(base, theirs))) return { value: mine, clashes: [] }
-        if (base !== undefined && isSame(base, mine)) return { value: theirs, clashes: [] }
+      merge: (known, mine, theirs, keep) => {
+        const who = changedBy(known, mine, theirs, isSame)
         const clash = { what: DETAILS[detail], mine: say(mine, 'as on this device'), theirs: say(theirs, 'another one') }
-        return { value: keep === 'mine' ? mine : theirs, clashes: [clash] }
+        return { value: who === 'them' || (who === 'both' && keep === 'theirs') ? theirs : mine, clashes: who === 'both' ? [clash] : [] }
       },
       asNew: (value) => value,
     }

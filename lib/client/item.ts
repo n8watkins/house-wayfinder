@@ -22,8 +22,8 @@ export interface Rules<T> {
   /** Sends it, along with what the server had when the edit began, and answers with what it has now. */
   send(value: T, from: T | undefined): Promise<T>
   isSame(one: T, other: T): boolean
-  /** Puts two versions together. */
-  merge(base: T | undefined, mine: T, theirs: T, keep: Keep): { value: T; clashes: Difference[] }
+  /** Puts two versions together. `known` is what the others can have had from this side. */
+  merge(known: T[], mine: T, theirs: T, keep: Keep): { value: T; clashes: Difference[] }
   /** The same thing, to be added again after it was deleted. */
   asNew(value: T): T
 }
@@ -78,12 +78,14 @@ export class Item<T> {
     else this.#saver.request(after)
   }
 
-  /** Picks up an edit that an earlier visit couldn't save. What is on the page has just come from the server. */
+  /**
+   * Picks up an edit that an earlier visit couldn't save. It isn't compared with
+   * what is on the page: that visit can have saved something after the server
+   * drew it. Sending the edit tells.
+   */
   restore({ mine, ...edit }: Draft<T>): void {
-    const theirs = this.rules.read()
     this.#edit = edit
     this.#keep(mine)
-    this.meet(theirs)
   }
 
   /** Takes in what the server has now. */
@@ -92,19 +94,22 @@ export class Item<T> {
     if (!this.#edit || mine === undefined) {
       if (theirs === undefined) return this.rules.drop()
       // Not simply theirs: that would take away a space somebody has just typed.
-      const value = mine === undefined ? theirs : this.rules.merge(mine, mine, theirs, 'theirs').value
+      const value = mine === undefined ? theirs : this.rules.merge([mine], mine, theirs, 'theirs').value
       if (JSON.stringify(mine) !== JSON.stringify(value)) this.rules.show(value)
       return
     }
     const { from, sent } = this.#edit
     if (theirs === undefined) return from === undefined ? this.#saver.request(0) : this.#ask(null, []) // it never arrived, or was deleted
-    // One of our own saves, whose answer got lost? Then nobody else changed anything.
-    const ours = [from, ...sent].findIndex((version) => version !== undefined && this.rules.isSame(version, theirs))
-    const { value, clashes } = this.rules.merge(ours > 0 ? sent[ours - 1] : from, mine, theirs, 'mine')
-    // What was sent after that can still arrive.
-    const later = ours < 0 ? [] : sent.slice(ours)
+    const { value, clashes } = this.rules.merge(this.#known(), mine, theirs, 'mine')
+    // Has nothing arrived yet? Then all that was sent still can.
+    const coming = from !== undefined && this.rules.isSame(from, theirs) ? sent : []
     if (clashes.length > 0) this.#ask(theirs, clashes)
-    else if (this.#goOnFrom(theirs, value, later)) this.#saver.request(0)
+    else if (this.#goOnFrom(theirs, value, coming)) this.#saver.request(0)
+  }
+
+  /** The versions that the server can have had from this device, or had before. */
+  #known(): T[] {
+    return this.#edit ? [this.#edit.from, ...this.#edit.sent].filter((version) => version !== undefined) : []
   }
 
   #ask(theirs: T | null, clashes: Difference[]): void {
@@ -125,12 +130,12 @@ export class Item<T> {
       this.#clearChoice()
       this.#edit = { sent: [] }
       this.#keep(this.rules.asNew(mine))
-    } else if (!this.#goOnFrom(theirs, this.rules.merge(this.#edit.from, mine, theirs, keep).value)) return
+    } else if (!this.#goOnFrom(theirs, this.rules.merge(this.#known(), mine, theirs, keep).value)) return
     this.#saver.request(0)
   }
 
   /** The server has `theirs` and the person wants `value`. Answers whether that still has to be saved. */
-  #goOnFrom(theirs: T, value: T, later: T[] = []): boolean {
+  #goOnFrom(theirs: T, value: T, sent: T[] = []): boolean {
     this.#clearChoice()
     if (this.rules.isSame(value, theirs)) {
       this.#edit = null
@@ -138,7 +143,7 @@ export class Item<T> {
       this.rules.show(value)
       return false
     }
-    this.#edit = { from: theirs, sent: later }
+    this.#edit = { from: theirs, sent }
     this.#keep(value)
     return true
   }
@@ -169,7 +174,7 @@ export class Item<T> {
       this.home.onSaved()
       const now = this.rules.read()
       // Edits made while this was on its way are still unsaved, and have asked to be.
-      if (now !== undefined) this.#goOnFrom(saved, this.rules.merge(sending, now, saved, 'mine').value)
+      if (now !== undefined) this.#goOnFrom(saved, this.rules.merge([sending], now, saved, 'mine').value)
       return 'done'
     } catch (error) {
       return this.#onError(error)
