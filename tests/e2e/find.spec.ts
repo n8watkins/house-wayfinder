@@ -339,6 +339,14 @@ test.describe('with bad signal', () => {
     withDatabase((db) => db.prepare('UPDATE links SET expires_at = ? WHERE id = ?').run(Date.now() + 5 * 60_000, link.id))
     await page.goto(link.url!)
     await expect(page.locator('#status')).toContainText(SAVED)
+    // The server ends it before the time this page knows. A photo still on its way would find out, and take that for a link that was turned off.
+    const photosLeft = () =>
+      page.evaluate(async () => {
+        const cache = await caches.open(document.body.dataset.cache!)
+        const saved = await Promise.all((JSON.parse(document.body.dataset.save!) as string[]).map((task) => cache.match(`/s/_saved/${task}.jpg`)))
+        return saved.filter((photo) => !photo).length
+      })
+    await expect.poll(photosLeft).toBe(0)
     withDatabase((db) => db.prepare('UPDATE links SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, link.id))
 
     await page.clock.fastForward(10 * 60_000)
