@@ -5,6 +5,7 @@ import { offlineUntil } from '@/lib/limits'
 import type { Property } from '@/lib/model'
 import { html, telHref } from '@/lib/share/html'
 import { renderEndedPage, renderSharePage } from '@/lib/share/render'
+import { sha256Hex } from '@/lib/security/token'
 import { allPlaces, buildShareView, saveOrder, sharedPhotoIds, tellingLines } from '@/lib/share/view'
 import { aHome, aPhoto, aPlace, aStep } from '../support/home'
 
@@ -77,7 +78,7 @@ describe('what a link shows', () => {
   })
 
   it('knows a burglar alarm by any name, and one that everyone may find', () => {
-    for (const label of ['Alarm panel', 'Burglar alarm', 'Garage key pad', 'Security system', 'Alarm panel by the fire extinguisher', 'ADT panel', 'Siren']) {
+    for (const label of ['Alarm panel', 'Burglar alarm', 'Garage key pad', 'Security system', 'Alarm panel by the fire extinguisher', 'ADT panel', 'Siren', 'Arming panel', 'Disarm panel', 'Intrusion panel', 'Key-pad', 'DSC panel', 'Ring base station']) {
       expect(kindOf(label), label).toBe('alarm')
     }
     for (const label of ['Smoke alarm', 'Fire alarm panel', 'Sump pump alarm', 'Pool alarm', 'Pool pump', 'Water heater']) expect(kindOf(label), label).toBe('other')
@@ -86,6 +87,8 @@ describe('what a link shows', () => {
   it('goes by what a name says first', () => {
     const named = {
       'Gas shutoff by the alarm': 'gas', 'Breaker box, security room': 'electrical', 'Alarm panel by the breaker box': 'alarm',
+      'Boiler room alarm keypad': 'alarm', 'Breaker room alarm keypad': 'alarm', 'Main panel (alarm)': 'alarm', 'Thermostat and alarm keypad': 'alarm',
+      'Breaker room gas shutoff': 'gas', 'Main shutoff behind the gas meter': 'water', 'Pool house water shutoff': 'water', 'Main valve, pool side': 'water',
       'Breaker box by the gas meter': 'electrical', 'Water main behind the furnace': 'water', 'Furnace gas shutoff': 'gas',
     }
     expect(Object.keys(named).map(kindOf)).toEqual(Object.values(named))
@@ -93,11 +96,11 @@ describe('what a link shows', () => {
 
   it('knows the shutoffs by the names people give them', () => {
     const names = {
-      gas: ['Gas shut off, guest house', 'Gas cut-off', 'Gas line valve', 'Main gas valve', 'Propane tank'],
-      water: ['Water shut off', 'Main water valve', 'Water line shutoff', 'Main shut-off', 'Curb stop', 'Stopcock'],
-      electrical: ['Breakers', 'Circuit panel', 'Garage sub panel', 'Fusebox', 'Main disconnect', 'Power shut off', 'Consumer unit'],
-      hvac: ['AC unit', 'Attic air handler', 'Boiler'],
-      other: ['Gas fireplace', 'Water heater', 'Water heater shutoff', 'Sprinkler shutoff', 'Backup generator', 'Main entrance'],
+      gas: ['Gas shut off, guest house', 'Gas cut-off', 'Gas line valve', 'Main gas valve', 'Propane tank', 'Gas (main shutoff)', 'Gas: main shutoff', 'Main shutoff (gas)', 'Main valve for the gas', 'Shutoff for the gas'],
+      water: ['Water shut off', 'Main water valve', 'Water line shutoff', 'Main shut-off', 'Curb stop', 'Stopcock', 'Main valve', 'Water: main shutoff', 'Shut off valve for the water', 'Water isolation valve'],
+      electrical: ['Breakers', 'Circuit panel', 'Garage sub panel', 'Fusebox', 'Main disconnect', 'Power shut off', 'Consumer unit', 'Electrical main shutoff', 'Power main shutoff', 'Main shutoff for the electricity', 'Service panel', 'Fuse board', 'Main power switch'],
+      hvac: ['AC unit', 'Attic air handler', 'Boiler', 'Boiler main valve', 'A/C unit'],
+      other: ['Gas fireplace', 'Water heater', 'Water heater shutoff', 'Sprinkler shutoff', 'Backup generator', 'Main entrance', 'Irrigation main valve', 'Sprinkler main shutoff', 'Pool main valve', 'Main valve for the pool', 'Toilet water shutoff'],
     }
     for (const [kind, labels] of Object.entries(names)) for (const label of labels) expect(kindOf(label), label).toBe(kind)
   })
@@ -144,6 +147,8 @@ describe('the page itself', () => {
   it('gets a new version when anything on it changes', async () => {
     const version = async (home: Property) => (await page(home)).headers['X-Wayfinder-Version']
     expect(await version(JUNIPER_HOUSE)).toBe(await version(structuredClone(JUNIPER_HOUSE)))
+    // An update of the app is not a change of the map.
+    expect(await version(JUNIPER_HOUSE)).toBe((await sha256Hex(JSON.stringify(buildShareView(JUNIPER_HOUSE, { includeAlarm: false })))).slice(0, 16))
     expect(await version({ ...JUNIPER_HOUSE, contactPhone: '(505) 555-0149' })).not.toBe(await version(JUNIPER_HOUSE))
   })
 
