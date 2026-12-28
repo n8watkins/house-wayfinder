@@ -59,11 +59,13 @@ export function checkHome(home: Property, waiting: ReadonlySet<string>): Readine
   if (!home.frontPhotoId && mapped.some((place) => place.steps.length > 0)) {
     better.push({ text: 'Choose the photo of the front door. Every route starts there.', go: { view: 'overview' } })
   }
+  const unmapped = new Set(home.places.filter((place) => !isMapped(place) && !place.absent))
   for (const kind of SHUTOFFS) {
     const places = home.places.filter((place) => place.kind === kind)
-    if (places.some((place) => isMapped(place) || place.absent)) continue
+    if (places.some((place) => !unmapped.has(place))) continue
     const [place] = places
     if (place) {
+      unmapped.delete(place)
       const orAbsent = kind === 'gas' ? ', or say that this home has no gas' : ''
       better.push({ text: `${place.label}: map it${orAbsent}.`, go: toPlace(place) })
     } else {
@@ -75,6 +77,8 @@ export function checkHome(home: Property, waiting: ReadonlySet<string>): Readine
     const fix = whatIsMissing(place, photos)
     if (fix) better.push({ text: `${place.label}: ${fix}.`, go: toPlace(place) })
   }
+  // For a missing shutoff the link says so. These it leaves out.
+  for (const place of unmapped) better.push({ text: `${place.label}: not mapped yet, so links leave it out.`, go: toPlace(place) })
   // Once some have one, the others may well be outside or on a floor without a plan.
   if (home.floors.length > 0 && mapped.length > 0 && mapped.every((place) => !place.pin)) {
     better.push({ text: 'Drop a pin for each place on the floor plan.', go: { view: 'plan', place: mapped[0]!.id } })

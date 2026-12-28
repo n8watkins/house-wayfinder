@@ -84,8 +84,22 @@ describe('what a link shows', () => {
   })
 
   it('goes by what a name says first', () => {
-    const named = { 'Gas shutoff by the alarm': 'gas', 'Breaker box, security room': 'electrical', 'Alarm panel by the breaker box': 'alarm', 'Furnace gas shutoff': 'gas' }
+    const named = {
+      'Gas shutoff by the alarm': 'gas', 'Breaker box, security room': 'electrical', 'Alarm panel by the breaker box': 'alarm',
+      'Breaker box by the gas meter': 'electrical', 'Water main behind the furnace': 'water', 'Furnace gas shutoff': 'gas',
+    }
     expect(Object.keys(named).map(kindOf)).toEqual(Object.values(named))
+  })
+
+  it('knows the shutoffs by the names people give them', () => {
+    const names = {
+      gas: ['Gas shut off, guest house', 'Gas cut-off', 'Gas line valve', 'Main gas valve', 'Propane tank'],
+      water: ['Water shut off', 'Main water valve', 'Water line shutoff', 'Main shut-off', 'Curb stop', 'Stopcock'],
+      electrical: ['Breakers', 'Circuit panel', 'Garage sub panel', 'Fusebox', 'Main disconnect', 'Power shut off', 'Consumer unit'],
+      hvac: ['AC unit', 'Attic air handler', 'Boiler'],
+      other: ['Gas fireplace', 'Water heater', 'Water heater shutoff', 'Sprinkler shutoff', 'Backup generator', 'Main entrance'],
+    }
+    for (const [kind, labels] of Object.entries(names)) for (const label of labels) expect(kindOf(label), label).toBe(kind)
   })
 
   it('saves small photos and readable floor plans before anything else', () => {

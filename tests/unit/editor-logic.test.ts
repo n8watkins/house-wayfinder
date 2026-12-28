@@ -67,12 +67,15 @@ describe('what is left to do', () => {
   })
 
   it('asks for shutoffs before anything else, until each is mapped or not there', () => {
-    const home = aHome({ frontPhotoId: 'p', photos: [aPhoto('p')], places: [aPlace({ id: 'Water', kind: 'water', ...READY }), aPlace({ id: 'Gas', kind: 'gas' }), aPlace({ id: 'Shed', kind: 'other', where: 'Yard' })] })
+    const home = aHome({ frontPhotoId: 'p', photos: [aPhoto('p')], places: [aPlace({ id: 'Water', kind: 'water', ...READY }), aPlace({ id: 'Gas', kind: 'gas' }), aPlace({ id: 'Shed', kind: 'other', where: 'Yard' }), aPlace({ id: 'Boiler', kind: 'hvac' }), aPlace({ id: 'Barn water', kind: 'water' })] })
     const { better, shutoffsReady } = checkHome(home, new Set())
     expect(better.map(({ text }) => text)).toEqual([
       'Gas: map it, or say that this home has no gas.',
       'Add the electrical panel.',
       'Shed: add the photos that lead there.',
+      // Nobody would notice these on the link itself: it doesn't mention them.
+      'Boiler: not mapped yet, so links leave it out.',
+      'Barn water: not mapped yet, so links leave it out.',
       'Add a phone number, in case someone gets stuck.',
     ])
     expect(shutoffsReady).toBe(false)

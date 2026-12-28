@@ -83,22 +83,35 @@ const alarmAt = (text: string): number => text.replace(SAFETY_ALARM, (found) => 
 
 export const mentionsAlarm = (text: string): boolean => alarmAt(text) >= 0
 
-const NAMED: [Kind, RegExp][] = [
-  ['gas', /\bgas (?:main|meter|shut-?off|valve)|\bpropane\b/i],
-  ['water', /\b(?:water|main) (?:main|meter|shut-?off|valve)/i],
-  ['electrical', /\b(?:breaker|electric(?:al)?|fuse|power) ?(?:box|panel|shut-?off)|\bsub-?panel|\bmain breaker/i],
-  ['hvac', /\b(?:air condition|boiler|furnace|heat pump|hvac|thermostat)/i],
+/** What people call the shutoffs. A gas fireplace or a water heater is not one. */
+const OFF = '(?:shut|cut)[ -]?offs?'
+const SHUTOFF_NAMES: [Kind, RegExp][] = [
+  ['gas', new RegExp(String.raw`\bgas (?:(?:line|supply|service) )?(?:main|meter|tank|tap|valve|${OFF})|\bpropane\b`, 'i')],
+  ['water', new RegExp(String.raw`\b(?:water|main) (?:(?:water|line|main|supply|service) )?(?:main|meter|valve|${OFF})|\bcurb stop|\bstop ?cock`, 'i')],
+  [
+    'electrical',
+    new RegExp(
+      String.raw`\bbreakers?\b|\b(?:circuit|fuse|main|power|electric(?:al)?) ?(?:box|panel|disconnect)|\b(?:power|electric(?:al|ity)?) ${OFF}|\bsub[ -]?panel|\bconsumer unit`,
+      'i'
+    ),
+  ],
 ]
+const HVAC_NAME = /\b(?:air (?:condition|handler)|boiler|furnace|heat pump|hvac|thermostat|a\/?c\b)/i
 
 /**
  * The kind of a place somebody named themselves. A home can have a second gas
  * shutoff, which needs its warnings too, and an "alarm panel" stays off links
- * like the alarm it is. A "gas shutoff by the alarm" is a gas shutoff.
+ * like the alarm it is. What a name says first counts: a "gas shutoff by the
+ * alarm" is a gas shutoff.
  */
 export function kindOf(label: string): Kind {
-  const [kind, words] = NAMED.find(([, words]) => words.test(label)) ?? ['other' as const]
+  const [shutoff] = SHUTOFF_NAMES.map(([kind, name]) => ({ kind, at: label.search(name) }))
+    .filter(({ at }) => at >= 0)
+    .sort((one, other) => one.at - other.at)
+  const hvac = label.search(HVAC_NAME)
+  const named = shutoff ?? (hvac >= 0 ? { kind: 'hvac' as const, at: hvac } : undefined)
   const alarm = alarmAt(label)
-  return alarm >= 0 && !(words && label.search(words) < alarm) ? 'alarm' : kind
+  return alarm >= 0 && !(named && named.at < alarm) ? 'alarm' : (named?.kind ?? 'other')
 }
 
 /** Common extras, offered with one tap. They are all of kind "other". */
