@@ -304,7 +304,7 @@ function StepRow({ place, step, index, tip, onChange, onMove, onRemove, onChoose
         )}
         {step.text === '' && (
           <div className="phrases" role="group" aria-label={`Quick words for step ${number}`}>
-            {[...earlierWords(home, place, step.photoId), ...(last ? ON_ARRIVAL : ON_THE_WAY)].map((words) => (
+            {[...new Set([...earlierWords(home, place, step.photoId), ...(last ? ON_ARRIVAL : ON_THE_WAY)])].map((words) => (
               <button type="button" key={words} onClick={() => say(words)}>
                 {words}
               </button>
