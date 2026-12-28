@@ -279,10 +279,11 @@ test.describe('with bad signal', () => {
     await expect(page.locator('#status')).toContainText(SAVED)
 
     await manager.call('DELETE', `/api/homes/${home}/links/${link.id}`)
-    const answer = await page.reload()
-    expect(answer!.status()).toBe(410)
+    // The page may notice by itself at the same moment and load again too, so the answer is asked for apart from that.
+    await page.reload()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link doesn’t work any more')
-    expect(await page.evaluate(() => caches.keys())).toEqual([])
+    expect((await page.request.get(network.url + path(link.url!))).status()).toBe(410)
+    await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([])
 
     network.set('none')
     await page.reload()
