@@ -5,6 +5,8 @@ A map of a home for someone who has never been in it.
 A manager walks the house once with a phone, taking a photo at every door and turn.
 Whoever needs the water shutoff opens a link, taps **Water shutoff**, and follows those photos from the front door until they are standing in front of it.
 
+![Three phone screens. The first lists the water, gas and electrical shutoffs as large signs. The second shows the way to the water shutoff: a photo of a hall with a circle around the door to take, and a sentence above it. The third is the manager's page, where the same photos and sentences are put in order.](docs/images/screens.jpg)
+
 ## What the person at the house gets
 
 - A link. No account, no app.
