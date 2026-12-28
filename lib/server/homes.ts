@@ -1,10 +1,10 @@
 import 'server-only'
 import type { Kind } from '../kinds'
 import { COUNT_LIMITS } from '../limits'
-import type { Place, Property, Step } from '../model'
+import type { HomeDetail, Place, Property, Step } from '../model'
 import { isSameContent } from '../versions'
 import { HttpError } from './http'
-import type { HomeChanges, NewHome, PlaceInput } from './input'
+import type { FloorInput, HomeChange, NewHome, PlaceInput } from './input'
 
 /**
  * Everything a manager can read or change about their homes. Every query names
@@ -144,22 +144,26 @@ export async function createHome(db: D1Database, managerId: string, { id, ...inp
   return id
 }
 
-/** Changes only the fields that were sent. */
-export async function updateHome(db: D1Database, { homeId, managerId }: Owner, changes: HomeChanges): Promise<void> {
-  const { meta } = await db
-    .prepare(
-      `UPDATE properties SET
-         name = coalesce(?3, name), contact_name = coalesce(?4, contact_name), contact_phone = coalesce(?5, contact_phone),
-         front_text = coalesce(?6, front_text), front_photo_id = CASE WHEN ?7 THEN ?8 ELSE front_photo_id END, updated_at = ?9
-       WHERE id = ?1 AND manager_id = ?2`
-    )
-    .bind(
-      homeId, managerId,
-      changes.name ?? null, changes.contactName ?? null, changes.contactPhone ?? null, changes.frontText ?? null,
-      changes.frontPhotoId === undefined ? 0 : 1, changes.frontPhotoId ?? null, Date.now()
-    )
-    .run()
-  if (meta.changes === 0) throw new HttpError('not_found')
+/** ?3 is what it becomes and ?4 what it was. A try whose answer got lost finds ?3 there already. */
+const SET_DETAIL: Record<HomeDetail, string> = {
+  name: 'UPDATE properties SET name = ?3, updated_at = ?5 WHERE id = ?1 AND manager_id = ?2 AND (name IS ?4 OR name IS ?3)',
+  contactName: 'UPDATE properties SET contact_name = ?3, updated_at = ?5 WHERE id = ?1 AND manager_id = ?2 AND (contact_name IS ?4 OR contact_name IS ?3)',
+  contactPhone:
+    'UPDATE properties SET contact_phone = ?3, updated_at = ?5 WHERE id = ?1 AND manager_id = ?2 AND (contact_phone IS ?4 OR contact_phone IS ?3)',
+  frontText: 'UPDATE properties SET front_text = ?3, updated_at = ?5 WHERE id = ?1 AND manager_id = ?2 AND (front_text IS ?4 OR front_text IS ?3)',
+  frontPhotoId:
+    'UPDATE properties SET front_photo_id = ?3, updated_at = ?5 WHERE id = ?1 AND manager_id = ?2 AND (front_photo_id IS ?4 OR front_photo_id IS ?3)',
+}
+
+/**
+ * Changes one detail, if it still is what the editor started from. Otherwise a
+ * page that was left open would put old words back over newer ones.
+ */
+export async function updateHome(db: D1Database, { homeId, managerId }: Owner, { detail, value, was }: HomeChange): Promise<void> {
+  const { meta } = await db.prepare(SET_DETAIL[detail]).bind(homeId, managerId, value, was, Date.now()).run()
+  if (meta.changes > 0) return
+  await getHome(db, { homeId, managerId }) // "not found" if it isn't theirs
+  throw new HttpError('changed_elsewhere')
 }
 
 /**
@@ -204,26 +208,24 @@ export async function deletePlace(db: D1Database, { homeId, managerId }: Owner, 
   await db.prepare('DELETE FROM places WHERE id = ?3 AND property_id = ' + OWN).bind(homeId, managerId, placeId).run()
 }
 
-export async function saveFloor(
-  db: D1Database,
-  { homeId, managerId }: Owner,
-  floorId: string,
-  input: { name: string; photoId: string }
-): Promise<void> {
+/** Saves a floor plan, if it still is what the editor started from, like a place. */
+export async function saveFloor(db: D1Database, { homeId, managerId }: Owner, floorId: string, { name, photoId, was }: FloorInput): Promise<void> {
   const { meta } = await db
     .prepare(
       `INSERT INTO floors (property_id, id, name, photo_id, created_at)
        SELECT properties.id, ?3, ?4, ?5, ?6 FROM properties
        WHERE properties.id = ?1 AND manager_id = ?2
          AND (EXISTS (SELECT 1 FROM floors WHERE property_id = ?1 AND id = ?3)
-           OR (SELECT count(*) FROM floors WHERE property_id = ?1) < ?7)
-       ON CONFLICT (property_id, id) DO UPDATE SET name = excluded.name, photo_id = excluded.photo_id`
+           OR (?8 IS NULL AND (SELECT count(*) FROM floors WHERE property_id = ?1) < ?7))
+       ON CONFLICT (property_id, id) DO UPDATE SET name = excluded.name, photo_id = excluded.photo_id
+       WHERE (floors.name = ?8 AND floors.photo_id = ?9) OR (floors.name = excluded.name AND floors.photo_id = excluded.photo_id)`
     )
-    .bind(homeId, managerId, floorId, input.name, input.photoId, Date.now(), COUNT_LIMITS.floorsPerProperty)
+    .bind(homeId, managerId, floorId, name, photoId, Date.now(), COUNT_LIMITS.floorsPerProperty, was?.name ?? null, was?.photoId ?? null)
     .run()
   if (meta.changes > 0) return
-  await getHome(db, { homeId, managerId }) // "not found" if it isn't theirs
-  throw new HttpError('too_many')
+  const { floors } = await getHome(db, { homeId, managerId }) // "not found" if it isn't theirs
+  if (floors.some(({ id }) => id === floorId)) throw new HttpError('changed_elsewhere')
+  throw new HttpError(was ? 'not_found' : 'too_many')
 }
 
 /** Removes a floor plan and the pins on it. The places stay. */

@@ -1,6 +1,6 @@
 import { getHome, updateHome } from '@/lib/server/homes'
 import { jsonResponse } from '@/lib/server/http'
-import { readHomeChanges } from '@/lib/server/input'
+import { readHomeChange } from '@/lib/server/input'
 import { listLinks } from '@/lib/server/links'
 import { deleteHome } from '@/lib/server/photos'
 import { authed, ownerOf } from '@/lib/server/route'
@@ -16,7 +16,7 @@ export const GET = authed<Params>(NAME, async ({ env, session }, { home }) => {
 })
 
 export const PATCH = authed<Params>(NAME, async ({ env, session, request }, { home }) => {
-  await updateHome(env.DB, ownerOf(session, home), await readHomeChanges(request))
+  await updateHome(env.DB, ownerOf(session, home), await readHomeChange(request))
   return jsonResponse({ ok: true })
 })
 

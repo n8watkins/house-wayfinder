@@ -9,8 +9,10 @@ const ADDING = 'hw:adding:'
 
 export interface Draft<T> {
   mine: T
-  /** Every version the server may have without anybody else having changed it: what the edit began from, then whatever was sent. */
-  known: T[]
+  /** What the server had when the edit began. Missing if this is new. */
+  from?: T
+  /** Every version sent since. Any of them can have arrived without an answer. */
+  sent: T[]
 }
 
 /** One tab's drafts of one home. Each tab has its own copy, so two tabs can't overwrite each other's. */

@@ -1,24 +1,21 @@
 import type { Kind } from '../kinds'
 import type { LinkDays } from '../limits'
-import type { Floor, Photo, Place, Property, ShareLink } from '../model'
+import type { Floor, HomeDetail, HomeDetails, Photo, Place, Property, ShareLink } from '../model'
 import { cleanLine } from '../text'
-import { isSameContent, merge, quote } from '../versions'
+import { isSameContent, isSameFloor, merge, mergeFloors, quote } from '../versions'
 import { api, ApiError } from './api'
 import { Drafts, forgetDrafts, noteAdding, takeUnadded } from './drafts'
 import { preparePhoto, type PreparedPhoto } from './image'
 import { Item, type Problem, type Rules } from './item'
 import { forgetWaiting, UploadQueue } from './uploads'
 
-/** What the manager says about the home as a whole. Each is saved on its own. */
-const DETAILS = {
+const DETAILS: Record<HomeDetail, string> = {
   name: 'Name',
   contactName: 'Who to call',
   contactPhone: 'Phone number',
   frontText: 'Front door',
   frontPhotoId: 'Photo of the front door',
-} as const
-export type HomeDetails = Pick<Property, keyof typeof DETAILS>
-type Detail = keyof HomeDetails
+}
 type PlaceChange = Partial<Omit<Place, 'id' | 'rev'>>
 
 export interface HomeState {
@@ -43,8 +40,11 @@ export interface HomeState {
   durable: boolean
 }
 
+/** How old the home on the screen may get while somebody is working on it. */
+const LOOK_AGAIN_AFTER = 30_000
+
 const HOME = 'home'
-const detailKey = (detail: Detail) => `${HOME}:${detail}`
+const detailKey = (detail: HomeDetail) => `${HOME}:${detail}`
 export const placeKey = (id: string) => `place:${id}`
 export const floorKey = (id: string) => `floor:${id}`
 
@@ -65,6 +65,8 @@ export class HomeStore {
   #signedOut = false
   /** Goes up with everything that reaches the server, so an older answer is never taken for news. */
   #changes = 0
+  /** When it last asked what other devices did. */
+  #lookedAt = 0
 
   constructor(home: Property, links: ShareLink[]) {
     this.state = {
@@ -122,6 +124,9 @@ export class HomeStore {
     })
 
     const wake = () => void (document.visibilityState === 'visible' ? this.#catchUp() : this.flush())
+    // A laptop that lies open next to the phone taking the photos hears nothing until somebody turns to it again.
+    this.#lookedAt = Date.now()
+    const turnedTo = () => void (Date.now() - this.#lookedAt > LOOK_AGAIN_AFTER && this.#catchUp())
     const backFromAnotherPage = (event: PageTransitionEvent) => event.persisted && wake()
     // Photos that aren't ready yet are nowhere but in this page.
     const warn = (event: BeforeUnloadEvent) => {
@@ -131,7 +136,9 @@ export class HomeStore {
     window.addEventListener('pageshow', backFromAnotherPage)
     window.addEventListener('beforeunload', warn)
     document.addEventListener('visibilitychange', wake)
+    for (const sign of SIGNS_OF_LIFE) window.addEventListener(sign, turnedTo)
     return () => {
+      for (const sign of SIGNS_OF_LIFE) window.removeEventListener(sign, turnedTo)
       window.removeEventListener('online', wake)
       window.removeEventListener('pageshow', backFromAnotherPage)
       window.removeEventListener('beforeunload', warn)
@@ -152,6 +159,7 @@ export class HomeStore {
    * while the words are typed on a laptop.
    */
   async #catchUp(): Promise<void> {
+    this.#lookedAt = Date.now()
     this.#uploads.sendNow()
     await this.flush()
     const before = this.#changes
@@ -179,7 +187,7 @@ export class HomeStore {
     const mine = home.photos.filter(({ id }) => waiting.has(id))
     const photos = withPhotos(latest.photos, mine)
     this.#set({ links: latest.links, home: { ...home, photos: isSameList(photos, home.photos) ? home.photos : photos } })
-    for (const detail of Object.keys(DETAILS) as Detail[]) this.#item(detailKey(detail))!.meet(latest[detail])
+    for (const detail of Object.keys(DETAILS) as HomeDetail[]) this.#item(detailKey(detail))!.meet(latest[detail])
     const ids = (...lists: { id: string }[][]) => new Set(lists.flat().map(({ id }) => id))
     for (const id of ids(latest.floors, home.floors)) this.#item(floorKey(id))!.meet(latest.floors.find((floor) => floor.id === id))
     for (const id of ids(latest.places, home.places)) this.#item(placeKey(id))!.meet(latest.places.find((place) => place.id === id))
@@ -197,7 +205,7 @@ export class HomeStore {
   /* ---- what can be changed ---- */
 
   changeHome(changes: Partial<HomeDetails>): void {
-    for (const [detail, value] of Object.entries(changes)) this.#item(detailKey(detail as Detail))!.change(value)
+    for (const [detail, value] of Object.entries(changes)) this.#item(detailKey(detail as HomeDetail))!.change(value)
   }
 
   addPlace(kind: Kind, label: string): string {
@@ -273,7 +281,7 @@ export class HomeStore {
     const known = this.#items.get(key)
     if (known) return known
     const [type, id] = key.split(':') as [string, string]
-    const rules = type === 'place' ? this.#placeRules(id) : type === 'floor' ? this.#floorRules(id) : id in DETAILS && this.#detailRules(id as Detail)
+    const rules = type === 'place' ? this.#placeRules(id) : type === 'floor' ? this.#floorRules(id) : id in DETAILS && this.#detailRules(id as HomeDetail)
     if (!rules) return undefined
     const item: Item<unknown> = new Item<unknown>(key, rules as Rules<unknown>, {
       drafts: this.#drafts,
@@ -293,42 +301,43 @@ export class HomeStore {
       send: ({ id: _, ...body }) => api<Place>('PUT', `${this.#base}/places/${id}`, { body, keepalive: isHidden() }),
       isSame: isSameContent,
       merge,
-      isStored: ({ rev }) => rev > 0,
       asNew: (place) => ({ ...place, rev: 0 }),
     }
   }
 
   #floorRules(id: string): Rules<Floor> {
-    const isSame = (one: Floor, other: Floor) => cleanLine(one.name) === cleanLine(other.name) && one.photoId === other.photoId
     return {
       ...this.#inList('floors', id),
-      send: async (floor) => {
+      send: async (floor, was) => {
         const { name, photoId } = floor
-        await api('PUT', `${this.#base}/floors/${id}`, { body: { name, photoId }, keepalive: isHidden() })
+        await api('PUT', `${this.#base}/floors/${id}`, { body: { name, photoId, was: was ?? null }, keepalive: isHidden() })
         return floor
       },
-      isSame,
-      merge: whole(isSame, 'Plan', (floor, other) => (floor.photoId === other.photoId ? quote(floor.name) : `${quote(floor.name)} with its own picture`)),
-      isStored: () => false,
+      isSame: isSameFloor,
+      merge: mergeFloors,
       asNew: (floor) => floor,
     }
   }
 
-  #detailRules(detail: Detail): Rules<string | null> {
+  #detailRules(detail: HomeDetail): Rules<string | null> {
     const isSame = (one: string | null, other: string | null) => (one && cleanLine(one)) === (other && cleanLine(other))
-    const say = (value: string | null, _: unknown, isMine: boolean) =>
-      detail === 'frontPhotoId' ? (value === null ? 'none' : isMine ? 'as on this device' : 'another one') : quote(value ?? '')
+    const say = (value: string | null, whose: string) => (detail === 'frontPhotoId' ? (value === null ? 'none' : whose) : quote(value ?? ''))
     return {
       read: () => this.state.home[detail],
       show: (value) => this.#set({ home: { ...this.state.home, [detail]: value } }),
       drop: () => {},
-      send: async (value) => {
-        await api('PATCH', this.#base, { body: { [detail]: value }, keepalive: isHidden() })
+      send: async (value, was) => {
+        await api('PATCH', this.#base, { body: { [detail]: value, was }, keepalive: isHidden() })
         return value
       },
       isSame,
-      merge: whole(isSame, DETAILS[detail], say),
-      isStored: () => true,
+      // It is one thing: if both sides changed it, a person has to choose.
+      merge: (base, mine, theirs, keep) => {
+        if (isSame(mine, theirs) || (base !== undefined && isSame(base, theirs))) return { value: mine, clashes: [] }
+        if (base !== undefined && isSame(base, mine)) return { value: theirs, clashes: [] }
+        const clash = { what: DETAILS[detail], mine: say(mine, 'as on this device'), theirs: say(theirs, 'another one') }
+        return { value: keep === 'mine' ? mine : theirs, clashes: [clash] }
+      },
       asNew: (value) => value,
     }
   }
@@ -443,7 +452,7 @@ export class HomeStore {
     const floors = [...home.floors, ...latest.floors.filter((floor) => !home.floors.some(({ id }) => id === floor.id))]
     this.#set({ home: { ...home, floors, photos: withPhotos(home.photos, latest.photos) } })
     const [type, id] = item.key.split(':') as [string, string]
-    const theirs = type === 'home' ? latest[id as Detail] : (type === 'place' ? latest.places : latest.floors).find((one) => one.id === id)
+    const theirs = type === 'home' ? latest[id as HomeDetail] : (type === 'place' ? latest.places : latest.floors).find((one) => one.id === id)
     item.meet(theirs)
   }
 
@@ -480,17 +489,9 @@ export class HomeStore {
   }
 }
 
+const SIGNS_OF_LIFE = ['pointermove', 'pointerdown', 'keydown']
 const isHidden = () => document.visibilityState === 'hidden'
 const isPdf = ({ type }: File) => type === 'application/pdf'
-
-/** Merging something that is one thing: if both sides changed it, a person has to choose. */
-function whole<T>(isSame: (one: T, other: T) => boolean, what: string, say: (value: T, other: T, isMine: boolean) => string): Rules<T>['merge'] {
-  return (base, mine, theirs, keep) => {
-    if (isSame(mine, theirs) || (base !== undefined && isSame(base, theirs))) return { value: mine, clashes: [] }
-    if (base !== undefined && isSame(base, mine)) return { value: theirs, clashes: [] }
-    return { value: keep === 'mine' ? mine : theirs, clashes: [{ what, mine: say(mine, theirs, true), theirs: say(theirs, mine, false) }] }
-  }
-}
 
 /** The same picture chosen twice. Only photos that say when they were taken can be recognised. */
 const isSamePhoto = (known: Photo, photo: PreparedPhoto) =>

@@ -56,6 +56,10 @@ export interface Property {
   places: Place[]
 }
 
+/** What a manager says about the home as a whole. Each detail is saved on its own. */
+export type HomeDetails = Pick<Property, 'name' | 'contactName' | 'contactPhone' | 'frontText' | 'frontPhotoId'>
+export type HomeDetail = keyof HomeDetails
+
 export interface ShareLink {
   id: string
   label: string

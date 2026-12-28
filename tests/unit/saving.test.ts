@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { countDrafts, forgetDrafts } from '@/lib/client/drafts'
-import { HomeStore, placeKey } from '@/lib/client/home-store'
+import { floorKey, HomeStore, placeKey } from '@/lib/client/home-store'
 import type { Property, ShareLink, Step } from '@/lib/model'
 import { isSameContent, merge } from '@/lib/versions'
 import { addHome, elsewhere, FakeStorage, readHome, Signal, signIn, startServer } from '../support/app'
@@ -48,6 +48,8 @@ const wake = async (store: HomeStore) => {
 const placePath = () => `/api/homes/${home.id}/places/${home.places[0]!.id}`
 /** Another device changes the water shutoff. */
 const changedElsewhere = async (change: object) => elsewhere('PUT', placePath(), { ...(await saved()), ...change })
+/** Another device changes a line about the home. */
+const detailElsewhere = (change: object) => elsewhere('PATCH', `/api/homes/${home.id}`, change)
 
 describe('a lost answer', () => {
   it('is not mistaken for somebody else’s change', async () => {
@@ -125,7 +127,8 @@ describe('an unsaved change', () => {
     signal.state = 'none'
     before.changeHome({ name: 'Juniper Hill', frontText: 'The green door' })
     await before.flush()
-    await elsewhere('PATCH', `/api/homes/${home.id}`, { frontText: 'The green door on the porch', contactName: 'Dana' })
+    await detailElsewhere({ frontText: 'The green door on the porch', was: '' })
+    await detailElsewhere({ contactName: 'Dana', was: '' })
     signal.state = 'good'
     const store = await open()
     expect(store.getState().problems).toEqual({
@@ -203,10 +206,89 @@ describe('two devices', () => {
     expect(await saved()).toMatchObject({ where: keep === 'mine' ? 'Left wall' : 'Right wall', notes: 'Turn it to the right.', kind: 'other' })
   })
 
+  it.each(['mine', 'theirs'] as const)('that changed the same line about the home ask as well: %s', async (keep) => {
+    const store = await open()
+    await detailElsewhere({ frontText: 'Green side door', was: '' })
+    await detailElsewhere({ contactName: 'Dana', was: '' })
+    // This page has been open since before that, and nobody has told it.
+    store.changeHome({ frontText: 'Front door. Ring first.' })
+    await store.flush()
+    expect(store.getState().problems['home:frontText']!.clashes).toEqual([
+      { what: 'Front door', mine: '“Front door. Ring first.”', theirs: '“Green side door”' },
+    ])
+    expect(await readHome(home.id)).toMatchObject({ frontText: 'Green side door', contactName: 'Dana' })
+    store.settle('home:frontText', keep)
+    await store.flush()
+    expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
+    expect((await readHome(home.id)).frontText).toBe(keep === 'mine' ? 'Front door. Ring first.' : 'Green side door')
+  })
+
+  describe('with one floor plan', () => {
+    const [id, upright, turned] = [randomUUID(), randomUUID(), randomUUID()]
+    const planElsewhere = (body: object) => elsewhere('PUT', `/api/homes/${home.id}/floors/${id}`, body)
+    const plans = async () => (await readHome(home.id)).floors
+    beforeEach(() => planElsewhere({ name: 'Main floor', photoId: upright, was: null }))
+
+    it('can turn it on one and rename it on the other', async () => {
+      const store = await open()
+      await planElsewhere({ name: 'Main floor', photoId: turned, was: { name: 'Main floor', photoId: upright } })
+      store.changeFloor(id, { name: 'Basement' })
+      await store.flush()
+      expect(store.getState()).toMatchObject({ save: 'saved', problems: {}, home: { floors: [{ name: 'Basement', photoId: turned }] } })
+      expect(await plans()).toEqual([{ id, name: 'Basement', photoId: turned }])
+    })
+
+    it('ask when both gave it another name', async () => {
+      const store = await open()
+      await planElsewhere({ name: 'Cellar', photoId: upright, was: { name: 'Main floor', photoId: upright } })
+      store.changeFloor(id, { name: 'Basement' })
+      await store.flush()
+      expect(store.getState().problems[floorKey(id)]!.clashes).toEqual([{ what: 'Name', mine: '“Basement”', theirs: '“Cellar”' }])
+      expect(await plans()).toMatchObject([{ name: 'Cellar' }])
+    })
+
+    it.each(['mine', 'theirs'] as const)('ask before one that was removed comes back: %s', async (keep) => {
+      const store = await open()
+      signal.state = 'none'
+      store.changeFloor(id, { name: 'Basement' })
+      await store.flush()
+      await elsewhere('DELETE', `/api/homes/${home.id}/floors/${id}`)
+      signal.state = 'good'
+      await wake(store)
+      await vi.waitFor(() => expect(store.getState().problems[floorKey(id)]?.clashes).toEqual([]))
+      expect(await plans()).toEqual([])
+      store.settle(floorKey(id), keep)
+      await store.flush()
+      expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
+      expect(await plans()).toEqual(keep === 'mine' ? [{ id, name: 'Basement', photoId: upright }] : [])
+      expect(store.getState().home.floors).toHaveLength(keep === 'mine' ? 1 : 0)
+    })
+
+    it('do not mistake a lost answer for the other one', async () => {
+      const store = await open()
+      const added = randomUUID()
+      signal.state = 'deaf'
+      store.changeFloor(id, { name: 'Basement' })
+      const garage = store.addFloor('Garage', added)
+      store.changeHome({ frontPhotoId: upright })
+      await store.flush()
+      store.changeFloor(id, { photoId: turned })
+      store.changeFloor(garage, { name: 'Garage loft' })
+      store.changeHome({ frontPhotoId: turned })
+      signal.state = 'good'
+      await store.flush()
+      expect(store.getState()).toMatchObject({ save: 'saved', problems: {} })
+      expect(await readHome(home.id)).toMatchObject({
+        floors: [{ name: 'Basement', photoId: turned }, { name: 'Garage loft', photoId: added }],
+        frontPhotoId: turned,
+      })
+    })
+  })
+
   it('see each other’s changes when the page is looked at again', async () => {
     const store = await open()
     await changedElsewhere({ where: 'Right wall' })
-    await elsewhere('PATCH', `/api/homes/${home.id}`, { name: 'Juniper Hill' })
+    await detailElsewhere({ name: 'Juniper Hill', was: 'Juniper House' })
     await elsewhere('PUT', `/api/homes/${home.id}/places/${randomUUID()}`, { ...aPlace({ id: '', kind: 'gas', label: 'Gas shutoff' }), rev: 0 })
     await wake(store)
     await vi.waitFor(() => expect(store.getState().home.name).toBe('Juniper Hill'))

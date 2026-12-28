@@ -8,6 +8,7 @@ The one job: a maintenance person opens a link on their phone, picks "Water shut
 - A link without the alarm shows no trace of one: not in the text, photos, pins, page source or saved copy (`lib/share/view.ts`).
 - Who someone is comes only from their session, never from the request. Every query for a home also asks whose it is (`lib/server/homes.ts`).
 - The page behind a link stays plain HTML with one small script. The words must be there before any photo, on one bar of signal and without JavaScript. Never say "saved" before reading the copy back.
+- Nothing a manager typed is ever lost or replaced without a word. After anything that waits (a photo, the server), work a change out from the home as it is now: `store.changePlace(id, (now) => …)`. What two devices changed is put together in `lib/versions.ts`.
 - Never rename `public/s/sw.js`: phones that saved a page look for it by that name.
 - This repository is public. No real addresses, names or phone numbers in examples or tests (phone numbers: 555-01xx), no secrets, no Cloudflare account id.
 - Left out on purpose for now: billing, teams, 3D, integrations.

@@ -1,5 +1,5 @@
 import { KIND_INFO } from './kinds'
-import type { Place, Step } from './model'
+import type { Floor, Place, Step } from './model'
 import { cleanLine, cleanLines } from './text'
 
 /** What two versions disagree on, in words, for the person who has to choose one. */
@@ -63,6 +63,11 @@ const STEP_PARTS: Part<Step>[] = [
   },
 ]
 
+const FLOOR_PARTS: Part<Floor>[] = [
+  { what: 'Name', fields: ['name'], of: ({ name }) => cleanLine(name), describe: inQuotes(({ name }) => name) },
+  { what: 'Picture', fields: ['photoId'], of: ({ photoId }) => photoId, describe: () => ({ mine: 'as on this device', theirs: 'another one' }) },
+]
+
 const isSame = <T>(parts: Part<T>[], one: T, other: T) => parts.every(({ of }) => JSON.stringify(of(one)) === JSON.stringify(of(other)))
 const order = (steps: Step[]) => steps.map(({ id }) => id).join()
 const same = (steps: Step[], { id }: Step) => steps.find((step) => step.id === id)
@@ -83,6 +88,10 @@ export function merge(base: Content | undefined, mine: Place, theirs: Place, kee
   const way = mergeSteps(base?.steps, mine.steps, theirs.steps, keep)
   return { value: { ...mine, ...place.value, steps: way.steps, rev: theirs.rev }, clashes: [...place.clashes, ...way.clashes] }
 }
+
+/** The same for a floor plan, which can be turned on the phone while the laptop gives it a name. */
+export const mergeFloors = (base: Floor | undefined, mine: Floor, theirs: Floor, keep: Keep) => mergeParts(FLOOR_PARTS, base, mine, theirs, keep)
+export const isSameFloor = (one: Floor, other: Floor): boolean => isSame(FLOOR_PARTS, one, other)
 
 function mergeParts<T>(parts: Part<T>[], base: T | undefined, mine: T, theirs: T, keep: Keep): { value: T; clashes: Difference[] } {
   const value = { ...mine }

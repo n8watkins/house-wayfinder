@@ -20,7 +20,7 @@ async function signIn(manager: Manager, email: string): Promise<void> {
 
 test('one manager can’t see, change or share another’s home', async ({ manager, baseURL }) => {
   const home = await manager.exampleHome()
-  const { places, floors, photos } = await manager.read(home)
+  const { name, places, floors, photos } = await manager.read(home)
   const link = await manager.link(home)
   const stranger = await another(baseURL!)
   await signIn(stranger, managerEmail(50))
@@ -29,11 +29,11 @@ test('one manager can’t see, change or share another’s home', async ({ manag
   const { id, ...place } = places[0]!
   const attempts: [string, string, unknown?][] = [
     ['GET', base],
-    ['PATCH', base, { name: 'Mine now' }],
+    ['PATCH', base, { name: 'Mine now', was: name }],
     ['DELETE', base],
     ['PUT', `${base}/places/${id}`, place],
     ['PUT', `${base}/places/${randomUUID()}`, PLACE],
-    ['PUT', `${base}/floors/${floors[0]!.id}`, { name: 'x', photoId: photos[0]!.id }],
+    ['PUT', `${base}/floors/${floors[0]!.id}`, { name: 'x', photoId: photos[0]!.id, was: floors[0]! }],
     ['GET', `${base}/photos/${photos[0]!.id}/full.jpg`],
     ['POST', `${base}/links`, { id: randomUUID(), label: '', days: 7, includeAlarm: true }],
     // Asking for a link that exists by its id doesn't give it away.

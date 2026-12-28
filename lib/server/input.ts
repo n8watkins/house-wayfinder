@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { codeMessage, findCode, FRONT_DOOR, HOME_NAME } from '../guard'
 import { aboutPlace, KINDS } from '../kinds'
 import { COUNT_LIMITS, LINK_DAYS, MAX_ALARM_LINK_DAYS, PHOTO, TEXT_LIMITS } from '../limits'
+import type { HomeDetail } from '../model'
 import { cleanLine, cleanLines, isPhone } from '../text'
 import { HttpError, readJson } from './http'
 
@@ -31,7 +32,11 @@ const newHome = z.object({
   places: z.array(z.object({ kind: z.enum(KINDS), label })).max(20),
 })
 
-const homeChanges = z
+/** What a line was, only to compare it with what is stored. */
+const was = z.string().transform(cleanLine)
+
+/** One detail, and what it was before. */
+const homeChange = z
   .object({
     name,
     contactName: line(TEXT_LIMITS.contactName),
@@ -40,6 +45,8 @@ const homeChanges = z
     frontPhotoId: id.nullable(),
   })
   .partial()
+  .extend({ was: was.nullable() })
+  .refine((change) => Object.keys(change).length === 2)
 
 const place = z
   .object({
@@ -57,7 +64,12 @@ const place = z
   })
   .refine((value) => !value.absent || value.kind === 'gas')
 
-const floor = z.object({ name: line(TEXT_LIMITS.floorName).pipe(z.string().min(1)), photoId: id })
+const floor = z.object({
+  name: line(TEXT_LIMITS.floorName).pipe(z.string().min(1)),
+  photoId: id,
+  /** What this was edited from; null for a new floor. */
+  was: z.object({ name: was, photoId: id }).nullable(),
+})
 
 const link = z
   .object({ id, label: line(TEXT_LIMITS.linkLabel), days: z.literal(LINK_DAYS), includeAlarm: z.boolean() })
@@ -76,7 +88,12 @@ const photo = z.object({
 export type NewHome = z.infer<typeof newHome>
 export type PlaceInput = z.infer<typeof place>
 export type LinkInput = z.infer<typeof link>
-export type HomeChanges = z.infer<typeof homeChanges>
+export type FloorInput = z.infer<typeof floor>
+export interface HomeChange {
+  detail: HomeDetail
+  value: string | null
+  was: string | null
+}
 
 async function read<T>(schema: z.ZodType<T>, request: Request): Promise<T> {
   return check(schema, await readJson(request))
@@ -104,12 +121,13 @@ export async function readNewHome(request: Request): Promise<NewHome> {
   return input
 }
 
-export async function readHomeChanges(request: Request): Promise<HomeChanges> {
-  const input = await read(homeChanges, request)
-  noCodes({ name: input.name }, HOME_NAME)
-  noCodes({ contactName: input.contactName })
-  noCodes({ frontText: input.frontText }, FRONT_DOOR)
-  return input
+export async function readHomeChange(request: Request): Promise<HomeChange> {
+  const { was, ...change } = await read(homeChange, request)
+  noCodes({ name: change.name }, HOME_NAME)
+  noCodes({ contactName: change.contactName })
+  noCodes({ frontText: change.frontText }, FRONT_DOOR)
+  const [[detail, value]] = Object.entries(change) as [[HomeDetail, string | null]]
+  return { detail, value, was }
 }
 
 export async function readPlace(request: Request): Promise<PlaceInput> {
@@ -122,7 +140,7 @@ export async function readPlace(request: Request): Promise<PlaceInput> {
   return input
 }
 
-export async function readFloor(request: Request) {
+export async function readFloor(request: Request): Promise<FloorInput> {
   const input = await read(floor, request)
   noCodes({ name: input.name })
   return input
